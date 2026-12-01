@@ -99,7 +99,7 @@ export default function Configuracoes() {
       {backend.modo === 'supabase' && (
         <div className="card">
           <h2>Usuários e perfis</h2>
-          <p className="muted">Para incluir alguém, convide pelo painel do Supabase (Authentication → Users → Invite). A pessoa entra como Suporte; ajuste o perfil aqui.</p>
+          <p className="muted">Para incluir alguém: no Supabase, <b>Authentication → Users → Add user → Create new user</b>, com o e-mail da pessoa e uma senha provisória (deixe "Auto confirm user" marcado). Passe a senha para ela, que troca em <b>Trocar senha</b> no primeiro acesso. Todo login novo entra como Suporte; ajuste o perfil aqui.</p>
           <table>
             <thead><tr><th>Nome</th><th>E-mail</th><th style={{ width: 200 }}>Perfil</th></tr></thead>
             <tbody>{perfis.map((p) => (

@@ -46,9 +46,9 @@ Os campos de problema e destinação já sugerem o que foi digitado antes, o que
 Copie `.env.example` para `.env.local` e preencha as duas variáveis. `npm run dev` passa a usar o banco real (o modo demonstração some).
 
 ### 3. GitHub e publicação
-1. Crie um repositório no GitHub e envie este código.
-2. Em **Settings → Secrets and variables → Actions**, cadastre `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY`.
-3. Em **Settings → Pages**, escolha *Source: GitHub Actions*. A cada push na `main` o site é publicado (`.github/workflows/deploy.yml`).
+1. O endereço e a chave pública do Supabase ficam em `.env.production` (a chave `anon` é pública; nunca coloque a `service_role`).
+2. Em **Settings → Pages**, a origem é *GitHub Actions*. A cada push na `main` o site é publicado (`.github/workflows/deploy.yml`).
+3. Endereço oficial: https://andre0111pereira.github.io/devolucoes-sz/
    (Também funciona na Vercel ou Netlify: comando `npm run build`, pasta `dist`.)
 4. No Supabase, em **Authentication → URL Configuration**, coloque o endereço publicado como *Site URL*.
 
