@@ -1,0 +1,570 @@
+// Operações do sistema (usadas pelas telas). Toda ação relevante gera registro de auditoria.
+import { backend as db } from './backend.js'
+import { CAMPOS_ATENDIMENTO, calcularStatus, fmtData, modeloPorId, reduzirImagem, verificarGarantia, NAO_IDENTIFICADO } from './regras.js'
+import { gerarLaudoPdf } from './laudo.js'
+
+const agora = () => new Date().toISOString()
+
+export async function auditar(user, acao, entidade, entidade_id, detalhe) {
+  try {
+    await db.insert('auditoria', { usuario_nome: user?.nome, acao, entidade, entidade_id: entidade_id ? String(entidade_id) : null, detalhe: detalhe || null })
+  } catch (e) { console.warn('Falha ao gravar auditoria', e) }
+}
+
+// Envia e-mail ao Suporte (endereço definido em Configurações).
+async function avisarSuporte(assunto, mensagem) {
+  try { const cfg = await lerConfig(); await db.notify(assunto, mensagem, cfg.email_suporte) } catch (e) { console.warn(e) }
+}
+
+export async function lerConfig() {
+  const rows = await db.list('config')
+  const c = Object.fromEntries(rows.map((r) => [r.chave, r.valor]))
+  return { dias_alerta_parado: Number(c.dias_alerta_parado || 7), garantia_padrao_dias: Number(c.garantia_padrao_dias || 90), email_suporte: c.email_suporte || '' }
+}
+
+export async function salvarConfig(user, valores) {
+  await db.upsert('config', Object.entries(valores).map(([chave, valor]) => ({ chave, valor: String(valor) })), 'chave')
+  await auditar(user, 'Alterou configurações', 'config', null, valores)
+}
+
+// ---------------- Pedidos ----------------
+export async function pedidosAbertosComSerial(seriais) {
+  if (!seriais.length) return []
+  const pecas = await db.list('pecas', { serial: seriais })
+  const ativas = pecas.filter((p) => p.pedido_id && p.status === 'Esperada')
+  if (!ativas.length) return []
+  const pedidos = await db.list('pedidos', { id: [...new Set(ativas.map((p) => p.pedido_id))] })
+  return ativas.map((p) => ({ serial: p.serial, numero: pedidos.find((x) => x.id === p.pedido_id)?.numero }))
+}
+
+// Normaliza os dados do atendimento (vazio vira null; nº da NF só quando "Com NF").
+function limparAtendimento(v = {}) {
+  const out = {}
+  for (const k of Object.keys(CAMPOS_ATENDIMENTO)) {
+    if (!(k in v)) continue
+    const t = typeof v[k] === 'string' ? v[k].trim() : v[k]
+    out[k] = t === '' || t === undefined ? null : t
+  }
+  if ('nf_situacao' in out) {
+    out.nf_situacao = out.nf_situacao || 'NF pendente'
+    if (out.nf_situacao !== 'Com NF') out.nf_numero = null
+    else if (!out.nf_numero) throw new Error('Informe o número da NF ou escolha "Sem NF" / "NF pendente".')
+  }
+  return out
+}
+
+export async function criarPedido(user, { tipo, cliente, retornavel, observacao, problemaReportado, atendimento, anexos = [], clienteSemNf,
+  idsNaChegada = false, qtdEstimada, clienteSemIds, origemLote, itens }) {
+  if (!itens.length && !idsNaChegada && !origemLote) throw new Error('Informe ao menos um ID de peça, ou marque que os IDs serão identificados na chegada.')
+  const dadosAtendimento = limparAtendimento(atendimento || {})
+  const semModelo = itens.filter((i) => !i.modelo || i.modelo === NAO_IDENTIFICADO)
+  if (semModelo.length) throw new Error(`Escolha o modelo das peças não identificadas: ${semModelo.map((i) => i.serial).join(', ')}`)
+  const nomeCliente = cliente.trim()
+  const clientes = await db.list('clientes', { nome: nomeCliente })
+  if (!clientes.length) {
+    const [novo] = await db.insert('clientes', { nome: nomeCliente, sem_nf: !!clienteSemNf, sem_ids: !!clienteSemIds })
+    if (clienteSemNf) await auditar(user, `${nomeCliente}: marcado como "não envia NF"`, 'cliente', novo.id)
+  } else if (clienteSemNf !== undefined && !!clientes[0].sem_nf !== !!clienteSemNf) {
+    await salvarClienteSemNf(user, clientes[0], !!clienteSemNf)
+  }
+  if (clientes.length && clienteSemIds !== undefined && !!clientes[0].sem_ids !== !!clienteSemIds) {
+    await db.update('clientes', clientes[0].id, { sem_ids: !!clienteSemIds })
+    await auditar(user, `${nomeCliente}: ${clienteSemIds ? 'marcado' : 'desmarcado'} "não informa os IDs"`, 'cliente', clientes[0].id)
+  }
+
+  const num = await db.proximoNumero(tipo)
+  const [pedido] = await db.insert('pedidos', {
+    numero: num.numero, tipo, ano: num.ano, seq: num.seq, cliente: nomeCliente, retornavel,
+    ...dadosAtendimento,
+    lote_sc_id: origemLote?.id || null, processo_externo: origemLote?.processo_externo || null,
+    ids_na_chegada: !!idsNaChegada, qtd_estimada: idsNaChegada && Number(qtdEstimada) > 0 ? Number(qtdEstimada) : null, recebimento_fechado: false,
+    observacao: observacao || null, problema_reportado: problemaReportado?.trim() || null, status: 'Pendente de chegada', qtd_esperada: itens.length, qtd_recebida: 0,
+    criado_por: db.modo === 'supabase' ? user.id : null, criado_por_nome: user.nome, criado_em: agora(),
+  })
+  // Problema reportado por peça; se não houver, vale o informado para o pedido todo.
+  if (itens.length) await db.insert('pecas', itens.map((i) => ({ pedido_id: pedido.id, serial: i.serial, modelo: i.modelo, status: 'Esperada',
+    problema_reportado: i.problema_reportado?.trim() || problemaReportado?.trim() || null })))
+  await auditar(user, `Abriu o pedido ${pedido.numero}`, 'pedido', pedido.id, { cliente: nomeCliente, pecas: itens.length, tipo })
+  if (anexos.length) return adicionarAnexos(user, pedido.id, anexos)
+  return pedido
+}
+
+// Atualiza contato, envio, rastreio, NF etc. depois da abertura.
+export async function atualizarAtendimento(user, pedidoId, valores) {
+  const [pedido] = await db.list('pedidos', { id: pedidoId })
+  const novo = limparAtendimento(valores)
+  const mudou = Object.keys(novo).filter((k) => (pedido[k] ?? null) !== novo[k])
+  if (!mudou.length) return pedido
+  const atualizado = await db.update('pedidos', pedidoId, Object.fromEntries(mudou.map((k) => [k, novo[k]])))
+  await auditar(user, `Alterou ${mudou.map((k) => CAMPOS_ATENDIMENTO[k]).join(', ')} do pedido ${pedido.numero}`, 'pedido', pedidoId,
+    Object.fromEntries(mudou.map((k) => [k, { antes: pedido[k] ?? null, depois: novo[k] }])))
+  return atualizado
+}
+
+// Anexos enviados pelo cliente (fotos, prints, e-mails, PDF).
+export async function adicionarAnexos(user, pedidoId, arquivos) {
+  const novos = []
+  for (const f of arquivos) {
+    const ehImagem = f.type?.startsWith('image/')
+    const blob = ehImagem ? await reduzirImagem(f) : f
+    if (db.modo === 'demo' && blob.size > 1.5 * 1024 * 1024) throw new Error(`"${f.name}" é grande demais para o modo demonstração (máx. 1,5 MB).`)
+    if (db.modo === 'online' && blob.size > 20 * 1024 * 1024) throw new Error(`"${f.name}" passa de 20 MB.`)
+    const nome = f.name.replace(/[^\w.\-]+/g, '_')
+    const path = await db.upload(`anexos/${pedidoId}/${Date.now()}-${nome}`, blob, ehImagem ? 'image/jpeg' : f.type || 'application/octet-stream')
+    novos.push({ path, nome: f.name, tipo: ehImagem ? 'image/jpeg' : f.type || '', tamanho: blob.size, em: agora(), por: user.nome })
+  }
+  const [pedido] = await db.list('pedidos', { id: pedidoId })
+  const atualizado = await db.update('pedidos', pedidoId, { anexos: [...(pedido.anexos || []), ...novos] })
+  await auditar(user, `Anexou ${novos.map((n) => n.nome).join(', ')} ao pedido ${pedido.numero}`, 'pedido', pedidoId)
+  return atualizado
+}
+
+export async function removerAnexo(user, pedidoId, path) {
+  const [pedido] = await db.list('pedidos', { id: pedidoId })
+  const anexo = (pedido.anexos || []).find((a) => a.path === path)
+  await db.update('pedidos', pedidoId, { anexos: (pedido.anexos || []).filter((a) => a.path !== path) })
+  await auditar(user, `Removeu o anexo ${anexo?.nome || path} do pedido ${pedido.numero}`, 'pedido', pedidoId)
+}
+
+export async function salvarClienteSemNf(user, cliente, semNf) {
+  await db.update('clientes', cliente.id, { sem_nf: semNf })
+  await auditar(user, `${cliente.nome}: ${semNf ? 'marcado como "não envia NF"' : 'desmarcado "não envia NF"'}`, 'cliente', cliente.id)
+}
+
+export async function recalcularPedido(pedidoId) {
+  const [pedido] = await db.list('pedidos', { id: pedidoId })
+  if (!pedido) return null
+  const pecas = await db.list('pecas', { pedido_id: pedidoId })
+  const recebidas = pecas.filter((p) => p.status !== 'Esperada')
+  const analisadas = pecas.filter((p) => p.analisado_em)
+  const min = (arr, k) => arr.map((p) => p[k]).filter(Boolean).sort()[0] || null
+  const max = (arr, k) => arr.map((p) => p[k]).filter(Boolean).sort().at(-1) || null
+  const patch = {
+    status: calcularStatus(pedido, pecas),
+    qtd_esperada: pecas.length,
+    qtd_recebida: recebidas.length,
+    recebido_em: min(recebidas, 'recebido_em'),
+    recebido_total_em: pedido.ids_na_chegada
+      ? (pedido.recebimento_fechado ? pedido.recebido_total_em || agora() : null)
+      : recebidas.length === pecas.length && pecas.length ? max(recebidas, 'recebido_em') : null,
+    analise_inicio_em: min(analisadas, 'analisado_em'),
+  }
+  return db.update('pedidos', pedidoId, patch)
+}
+
+// ---------------- Bipagem ----------------
+async function garantiaDe(serial, cliente) {
+  const [saida] = await db.list('saidas', { serial })
+  const cfg = await lerConfig()
+  let dias = cfg.garantia_padrao_dias
+  if (cliente) {
+    const [c] = await db.list('clientes', { nome: cliente })
+    if (c?.garantia_dias) dias = c.garantia_dias
+  }
+  return { ...verificarGarantia(saida?.data_saida, new Date(), dias), data_saida: saida?.data_saida || null }
+}
+
+export async function historicoSerial(serial, excetoPecaId) {
+  const pecas = (await db.list('pecas', { serial })).filter((p) => p.id !== excetoPecaId && p.status !== 'Esperada')
+  const pedidos = pecas.length ? await db.list('pedidos', { id: [...new Set(pecas.map((p) => p.pedido_id).filter(Boolean))] }) : []
+  const sc = await db.list('sem_conhecimento', { serial })
+  return [
+    ...pecas.map((p) => {
+      const ped = pedidos.find((x) => x.id === p.pedido_id)
+      return { origem: ped?.numero || (p.lote_sc_id ? 'Recebimento sem pedido' : '—'), cliente: ped?.cliente, data: p.recebido_em || ped?.criado_em, status: p.status, problema: p.problema }
+    }),
+    ...sc.map((s) => ({ origem: 'Sem conhecimento', cliente: s.cliente, data: s.bipado_em, status: s.status, problema: s.destino })),
+  ].sort((a, b) => String(b.data).localeCompare(String(a.data)))
+}
+
+export async function biparPeca(user, serialBruto, pedidoFocoId, loteFocoId) {
+  const serial = serialBruto.trim().toUpperCase()
+  if (!serial) return null
+  const todas = await db.list('pecas', { serial })
+  const pedidosIds = [...new Set(todas.map((p) => p.pedido_id).filter(Boolean))]
+  const pedidos = pedidosIds.length ? await db.list('pedidos', { id: pedidosIds }) : []
+  const abertos = new Set(pedidos.filter((p) => p.status !== 'Análise concluída').map((p) => p.id))
+
+  const esperadas = todas.filter((p) => p.status === 'Esperada' && abertos.has(p.pedido_id))
+  const alvo = esperadas.find((p) => p.pedido_id === pedidoFocoId) || esperadas[0]
+
+  if (alvo) {
+    const pedido = pedidos.find((p) => p.id === alvo.pedido_id)
+    const garantia = await garantiaDe(serial, pedido.cliente)
+    await db.update('pecas', alvo.id, { status: 'Recebida', recebido_em: agora(), recebido_por_nome: user.nome, garantia: garantia.status })
+    const atualizado = await recalcularPedido(pedido.id)
+    await auditar(user, `Bipou ${serial} no pedido ${pedido.numero}`, 'peca', alvo.id)
+    return { tipo: 'ok', serial, peca: alvo, pedido: atualizado, garantia, historico: await historicoSerial(serial, alvo.id) }
+  }
+
+  const jaRecebida = todas.find((p) => p.status !== 'Esperada' && abertos.has(p.pedido_id))
+  if (jaRecebida) {
+    const pedido = pedidos.find((p) => p.id === jaRecebida.pedido_id)
+    return { tipo: 'repetida', serial, peca: jaRecebida, pedido, historico: await historicoSerial(serial, jaRecebida.id) }
+  }
+  // Já bipada num recebimento sem pedido que ainda não virou pedido
+  const lotesAbertosIds = new Set((await lotesScAbertos(true)).map((l) => l.id))
+  const noLote = todas.find((p) => !p.pedido_id && lotesAbertosIds.has(p.lote_sc_id))
+  if (noLote) {
+    const [lote] = await db.list('lotes_sc', { id: noLote.lote_sc_id })
+    return { tipo: 'repetida', serial, peca: noLote, pedido: { numero: lote.numero, cliente: lote.cliente || 'cliente não identificado' }, historico: await historicoSerial(serial, noLote.id) }
+  }
+
+  // Recebimento sem pedido (lote) em foco: a peça entra nele.
+  if (loteFocoId) {
+    const [lote] = await db.list('lotes_sc', { id: loteFocoId })
+    if (lote && lote.status === 'Recebendo') {
+      const r = await incluirNoLote(user, serial, lote)
+      return { tipo: 'lote_ok', serial, ...r, historico: await historicoSerial(serial, r.peca.id) }
+    }
+  }
+
+  // Pedido em foco aguardando IDs: a peça entra direto nele.
+  if (pedidoFocoId) {
+    const [foco] = await db.list('pedidos', { id: pedidoFocoId })
+    if (foco && foco.ids_na_chegada && !foco.recebimento_fechado && foco.status !== 'Análise concluída') {
+      const r = await incluirPecaNoPedido(user, serial, foco)
+      return { tipo: 'ok', adicionada: true, serial, ...r, historico: await historicoSerial(serial, r.peca.id) }
+    }
+  }
+
+  // Existem pedidos aguardando IDs: pergunta antes de criar "sem conhecimento" (evita alerta falso ao Suporte).
+  const aguardando = await pedidosAguardandoIds()
+  const lotesRecebendo = await lotesScAbertos(false)
+  if ((aguardando.length || lotesRecebendo.length) && !pedidoFocoId && !loteFocoId) {
+    return { tipo: 'escolher_pedido', serial, modelo: modeloPorId(serial), pedidosSemIds: aguardando, lotes: lotesRecebendo, historico: await historicoSerial(serial) }
+  }
+  return registrarSemConhecimento(user, serial)
+}
+
+// Pedidos abertos cujos IDs serão identificados na chegada.
+export async function pedidosAguardandoIds() {
+  const lista = await db.list('pedidos', { ids_na_chegada: true })
+  return lista.filter((p) => !p.recebimento_fechado && p.status !== 'Análise concluída')
+    .sort((a, b) => String(a.criado_em).localeCompare(String(b.criado_em)))
+}
+
+async function incluirPecaNoPedido(user, serial, pedido) {
+  const garantia = await garantiaDe(serial, pedido.cliente)
+  const [peca] = await db.insert('pecas', {
+    pedido_id: pedido.id, serial, modelo: modeloPorId(serial), status: 'Recebida', recebido_em: agora(), recebido_por_nome: user.nome,
+    garantia: garantia.status, problema_reportado: pedido.problema_reportado || null,
+  })
+  const atualizado = await recalcularPedido(pedido.id)
+  await auditar(user, `Bipou ${serial} e incluiu no pedido ${pedido.numero} (IDs identificados na chegada)`, 'peca', peca.id)
+  return { peca, pedido: atualizado, garantia }
+}
+
+// Laboratório confirma que a peça é do pedido que aguardava IDs.
+export async function incluirNoPedidoSemIds(user, serial, pedidoId) {
+  const [pedido] = await db.list('pedidos', { id: pedidoId })
+  const r = await incluirPecaNoPedido(user, serial, pedido)
+  return { tipo: 'ok', adicionada: true, serial, ...r, historico: await historicoSerial(serial, r.peca.id) }
+}
+
+export async function definirModelo(user, peca, modelo) {
+  await db.update('pecas', peca.id, { modelo })
+  await auditar(user, `Definiu o modelo de ${peca.serial} como ${modelo}`, 'peca', peca.id)
+}
+
+// Laboratório terminou de bipar a caixa: o pedido passa a "Recebido" com o total real.
+export async function concluirRecebimento(user, pedidoId) {
+  const [pedido] = await db.list('pedidos', { id: pedidoId })
+  await db.update('pedidos', pedidoId, { recebimento_fechado: true, recebido_total_em: agora() })
+  const atualizado = await recalcularPedido(pedidoId)
+  await auditar(user, `Concluiu o recebimento de ${pedido.numero}: ${atualizado.qtd_recebida} peça(s)` +
+    (pedido.qtd_estimada ? ` (estimado ${pedido.qtd_estimada})` : ''), 'pedido', pedidoId)
+  return atualizado
+}
+
+// ================= Recebimento sem pedido (lote "sem conhecimento") =================
+// Ex.: o cliente mandou uma caixa com centenas de equipamentos sem avisar. O laboratório abre
+// um lote, bipa (ou cola) os IDs e conclui; o Suporte recebe UM alerta e gera o pedido depois.
+
+// recebendoOuAguardando = true inclui também os lotes já concluídos aguardando o Suporte.
+export async function lotesScAbertos(recebendoOuAguardando) {
+  const todos = await db.list('lotes_sc')
+  return todos.filter((l) => l.status === 'Recebendo' || (recebendoOuAguardando && l.status === 'Aguardando Suporte'))
+}
+
+export async function criarLoteSc(user, { cliente, processoExterno, recebimentoVia, dataChegada, observacao }) {
+  const num = await db.proximoNumero('SC')
+  const [lote] = await db.insert('lotes_sc', {
+    numero: num.numero, ano: num.ano, seq: num.seq, cliente: cliente?.trim() || null, processo_externo: processoExterno?.trim() || null,
+    recebimento_via: recebimentoVia || null, data_chegada: dataChegada || null, observacao: observacao?.trim() || null,
+    status: 'Recebendo', criado_por_nome: user.nome, criado_em: agora(),
+  })
+  await auditar(user, `Abriu o recebimento sem pedido ${lote.numero}${lote.cliente ? ` (${lote.cliente})` : ''}`, 'lote_sc', lote.id)
+  return lote
+}
+
+async function incluirNoLote(user, serial, lote) {
+  const garantia = await garantiaDe(serial, lote.cliente)
+  const [peca] = await db.insert('pecas', {
+    pedido_id: null, lote_sc_id: lote.id, serial, modelo: modeloPorId(serial), status: 'Recebida',
+    recebido_em: agora(), recebido_por_nome: user.nome, garantia: garantia.status,
+  })
+  await auditar(user, `Bipou ${serial} no recebimento sem pedido ${lote.numero}`, 'peca', peca.id)
+  return { peca, lote, garantia }
+}
+
+export async function incluirNoLoteSc(user, serial, loteId) {
+  const [lote] = await db.list('lotes_sc', { id: loteId })
+  const r = await incluirNoLote(user, serial, lote)
+  return { tipo: 'lote_ok', serial, ...r, historico: await historicoSerial(serial, r.peca.id) }
+}
+
+// Lista colada (ex.: coluna de IDs da planilha que veio no e-mail). Inclui de uma vez.
+export async function incluirListaNoLoteSc(user, loteId, seriais) {
+  const [lote] = await db.list('lotes_sc', { id: loteId })
+  const existentes = seriais.length ? await db.list('pecas', { serial: seriais }) : []
+  const pedidosIds = [...new Set(existentes.map((p) => p.pedido_id).filter(Boolean))]
+  const pedidos = pedidosIds.length ? await db.list('pedidos', { id: pedidosIds }) : []
+  const abertos = new Map(pedidos.filter((p) => p.status !== 'Análise concluída').map((p) => [p.id, p]))
+  const lotesAbertos = new Set((await lotesScAbertos(true)).map((l) => l.id))
+  const cfg = await lerConfig()
+  let dias = cfg.garantia_padrao_dias
+  if (lote.cliente) { const [c] = await db.list('clientes', { nome: lote.cliente }); if (c?.garantia_dias) dias = c.garantia_dias }
+  const saidas = seriais.length ? await db.list('saidas', { serial: seriais }) : []
+
+  const resultado = { incluidas: [], jaNoLote: [], dePedidos: [] }
+  const novas = []
+  for (const serial of seriais) {
+    const emPedido = existentes.find((p) => p.serial === serial && abertos.has(p.pedido_id))
+    if (emPedido) { resultado.dePedidos.push({ serial, numero: abertos.get(emPedido.pedido_id).numero }); continue }
+    if (existentes.some((p) => p.serial === serial && !p.pedido_id && lotesAbertos.has(p.lote_sc_id))) { resultado.jaNoLote.push(serial); continue }
+    const saida = saidas.find((s) => s.serial === serial)
+    novas.push({ pedido_id: null, lote_sc_id: lote.id, serial, modelo: modeloPorId(serial), status: 'Recebida', recebido_em: agora(),
+      recebido_por_nome: user.nome, garantia: verificarGarantia(saida?.data_saida, new Date(), dias).status })
+    resultado.incluidas.push(serial)
+  }
+  if (novas.length) await db.insert('pecas', novas)
+  await auditar(user, `Incluiu ${novas.length} ID(s) colado(s) no recebimento sem pedido ${lote.numero}`, 'lote_sc', lote.id,
+    { ignorados_ja_no_lote: resultado.jaNoLote.length, de_pedidos: resultado.dePedidos.length })
+  return resultado
+}
+
+export async function definirModeloLote(user, lote, modeloDe, modeloPara) {
+  const pecas = (await db.list('pecas', { lote_sc_id: lote.id })).filter((p) => p.modelo === modeloDe)
+  if (!pecas.length) return
+  await db.updateMany('pecas', pecas.map((p) => p.id), { modelo: modeloPara })
+  await auditar(user, `Definiu ${pecas.length} peça(s) "${modeloDe}" como ${modeloPara} no ${lote.numero}`, 'lote_sc', lote.id)
+}
+
+// Laboratório terminou de bipar: o Suporte recebe UM alerta com os totais.
+export async function concluirLoteSc(user, loteId) {
+  const [lote] = await db.list('lotes_sc', { id: loteId })
+  const pecas = await db.list('pecas', { lote_sc_id: loteId })
+  const totais = {}
+  for (const p of pecas) totais[p.modelo] = (totais[p.modelo] || 0) + 1
+  const atualizado = await db.update('lotes_sc', loteId, { status: 'Aguardando Suporte', concluido_em: agora(), qtd: pecas.length, totais })
+  await auditar(user, `Concluiu o recebimento sem pedido ${lote.numero}: ${pecas.length} peça(s)`, 'lote_sc', loteId, totais)
+  avisarSuporte(`Recebimento sem pedido ${lote.numero}${lote.cliente ? ` · ${lote.cliente}` : ''} · ${pecas.length} peça(s)`,
+    `O laboratório recebeu equipamentos sem pedido aberto.\n` +
+    `Recebimento: ${lote.numero}${lote.processo_externo ? ` (processo ${lote.processo_externo})` : ''}\n` +
+    `Cliente: ${lote.cliente || 'não identificado'}\nChegada: ${fmtData(lote.data_chegada)} · via ${lote.recebimento_via || '—'}\n` +
+    Object.entries(totais).map(([m, n]) => `  ${m}: ${n}`).join('\n') + `\nTotal: ${pecas.length}\n\n` +
+    `Defina a destinação no Painel do Suporte (gerar pedido de devolução ou encerrar).`)
+  return atualizado
+}
+
+// Suporte: transforma o lote num pedido; as peças entram já recebidas.
+export async function gerarPedidoDoLote(user, loteId, { tipo, cliente, retornavel, problemaReportado, atendimento, clienteSemNf }) {
+  const [lote] = await db.list('lotes_sc', { id: loteId })
+  if (lote.status === 'Convertido em pedido') throw new Error('Este recebimento já virou pedido.')
+  if (!cliente?.trim()) throw new Error('Informe o cliente.')
+  const pecas = await db.list('pecas', { lote_sc_id: loteId })
+  const pedido = await criarPedido(user, {
+    tipo, cliente, retornavel, problemaReportado, atendimento, clienteSemNf, origemLote: lote, itens: [],
+    observacao: `Gerado a partir do recebimento sem pedido ${lote.numero}${lote.processo_externo ? ` (processo ${lote.processo_externo})` : ''}.`,
+  })
+  if (pecas.length) await db.updateMany('pecas', pecas.map((p) => p.id), { pedido_id: pedido.id, problema_reportado: problemaReportado?.trim() || null })
+  const atualizado = await recalcularPedido(pedido.id)
+  await db.update('lotes_sc', loteId, { status: 'Convertido em pedido', pedido_id: pedido.id, pedido_numero: pedido.numero, cliente: cliente.trim(), resolvido_em: agora(), resolvido_por_nome: user.nome })
+  await auditar(user, `Gerou o pedido ${pedido.numero} a partir do recebimento sem pedido ${lote.numero} (${pecas.length} peça(s))`, 'lote_sc', loteId)
+  return atualizado
+}
+
+export async function encerrarLoteSc(user, loteId, destino) {
+  const [lote] = await db.list('lotes_sc', { id: loteId })
+  await db.update('lotes_sc', loteId, { status: 'Encerrado', destino, resolvido_em: agora(), resolvido_por_nome: user.nome })
+  await auditar(user, `Encerrou o recebimento sem pedido ${lote.numero}: ${destino}`, 'lote_sc', loteId)
+}
+
+export async function atualizarLoteSc(user, loteId, patch) {
+  const [lote] = await db.list('lotes_sc', { id: loteId })
+  await db.update('lotes_sc', loteId, patch)
+  await auditar(user, `Alterou dados do recebimento sem pedido ${lote.numero}`, 'lote_sc', loteId, patch)
+}
+
+// Remove uma bipagem errada (peça bipada por engano ou leitura com dois IDs grudados).
+// - recebimento sem pedido em andamento, ou pedido "IDs na chegada": a peça é apagada;
+// - pedido com IDs informados: a peça volta para "Esperada".
+export async function removerPecaBipada(user, peca) {
+  if (peca.status === 'Boa' || peca.status === 'Ruim') throw new Error('Esta peça já foi analisada. Desfaça a análise antes.')
+  if (!peca.pedido_id && peca.lote_sc_id) {
+    const [lote] = await db.list('lotes_sc', { id: peca.lote_sc_id })
+    if (lote?.status !== 'Recebendo') throw new Error('Este recebimento já foi concluído.')
+    await db.remove('pecas', peca.id)
+    await auditar(user, `Removeu ${peca.serial} do recebimento sem pedido ${lote.numero}`, 'peca', peca.id)
+    return
+  }
+  const [pedido] = await db.list('pedidos', { id: peca.pedido_id })
+  if (!pedido || pedido.status === 'Análise concluída') throw new Error('O pedido já foi concluído.')
+  if (pedido.ids_na_chegada && !pedido.recebimento_fechado) {
+    await db.remove('pecas', peca.id)
+    await auditar(user, `Removeu ${peca.serial} do pedido ${pedido.numero}`, 'peca', peca.id)
+  } else {
+    await db.update('pecas', peca.id, { status: 'Esperada', recebido_em: null, recebido_por_nome: null, garantia: null })
+    await auditar(user, `Desfez o recebimento de ${peca.serial} no pedido ${pedido.numero}`, 'peca', peca.id)
+  }
+  await recalcularPedido(pedido.id)
+}
+
+// Descarta um recebimento sem pedido que foi aberto por engano (as peças bipadas são apagadas).
+export async function cancelarLoteSc(user, loteId, motivo) {
+  const [lote] = await db.list('lotes_sc', { id: loteId })
+  if (lote.status !== 'Recebendo') throw new Error('Só dá para cancelar enquanto o recebimento está em andamento.')
+  const pecas = (await db.list('pecas', { lote_sc_id: loteId })).filter((p) => !p.pedido_id)
+  for (const p of pecas) await db.remove('pecas', p.id)
+  await db.update('lotes_sc', loteId, { status: 'Cancelado', destino: motivo || 'Cancelado no recebimento', resolvido_em: agora(), resolvido_por_nome: user.nome })
+  await auditar(user, `Cancelou o recebimento sem pedido ${lote.numero} (${pecas.length} peça(s) apagadas)`, 'lote_sc', loteId)
+}
+
+// Peça sem pedido aberto → registro "sem conhecimento" + alerta ao Suporte.
+export async function registrarSemConhecimento(user, serial) {
+  const existentes = await db.list('sem_conhecimento', { serial, status: 'Aberto' })
+  if (existentes.length) return { tipo: 'sem_conhecimento', serial, novo: false, registro: existentes[0], historico: await historicoSerial(serial) }
+  const modelo = modeloPorId(serial)
+  const [registro] = await db.insert('sem_conhecimento', { serial, modelo, status: 'Aberto', bipado_em: agora(), bipado_por_nome: user.nome })
+  await auditar(user, `Bipou ${serial} sem pedido (sem conhecimento)`, 'sem_conhecimento', registro.id)
+  avisarSuporte(`Peça sem conhecimento: ${serial}`,
+    `O laboratório bipou a peça ${serial} (${modelo}) em ${new Date().toLocaleString('pt-BR')}, mas ela não pertence a nenhum pedido aberto.\n` +
+    `Bipada por: ${user.nome}.\nIdentifique o cliente e defina o destino no Painel do Suporte.`)
+  return { tipo: 'sem_conhecimento', serial, novo: true, registro, historico: await historicoSerial(serial) }
+}
+
+export async function resolverSemConhecimento(user, id, { cliente, destino }) {
+  await db.update('sem_conhecimento', id, { status: 'Resolvido', cliente, destino, resolvido_em: agora(), resolvido_por_nome: user.nome })
+  await auditar(user, 'Resolveu registro sem conhecimento', 'sem_conhecimento', id, { cliente, destino })
+}
+
+// ---------------- Análise ----------------
+export async function marcarBoas(user, pedidoId, pecaIds) {
+  await db.updateMany('pecas', pecaIds, {
+    status: 'Boa', problema: null, foto_path: null, destinacao: 'Boa – reutilização (retorno ao estoque)', deposito: 'ALMOX-MATRIZ',
+    analisado_em: agora(), analisado_por_nome: user.nome,
+  })
+  await recalcularPedido(pedidoId)
+  await auditar(user, `Marcou ${pecaIds.length} peça(s) como boas`, 'pedido', pedidoId, { pecas: pecaIds })
+}
+
+export async function registrarRuim(user, peca, { problema, destinacao, deposito, foto }) {
+  let foto_path = peca.foto_path || null
+  if (foto) {
+    const blob = await reduzirImagem(foto)
+    foto_path = await db.upload(`fotos/${peca.pedido_id}/${peca.serial}-${Date.now()}.jpg`, blob, 'image/jpeg')
+  }
+  await db.update('pecas', peca.id, { status: 'Ruim', problema, destinacao, deposito, foto_path, analisado_em: agora(), analisado_por_nome: user.nome })
+  await recalcularPedido(peca.pedido_id)
+  await auditar(user, `Registrou ${peca.serial} como ruim`, 'peca', peca.id, { problema, destinacao, deposito })
+}
+
+export async function desfazerAnalise(user, peca) {
+  await db.update('pecas', peca.id, { status: 'Recebida', problema: null, destinacao: null, deposito: null, foto_path: null, analisado_em: null, analisado_por_nome: null })
+  await recalcularPedido(peca.pedido_id)
+  await auditar(user, `Desfez a análise de ${peca.serial}`, 'peca', peca.id)
+}
+
+// Versão do layout do laudo. Ao mudar o layout, aumente este número: os laudos guardados
+// em formato antigo são refeitos automaticamente quando alguém abre.
+export const FORMATO_LAUDO = 5
+
+// Monta o PDF. O laudo guardado (que pode ir ao cliente) é a versão sem destinação;
+// a versão interna, com destinação e depósito, é gerada na hora quando alguém pede.
+async function montarLaudo(pedidoId, analista, interno) {
+  const [pedido] = await db.list('pedidos', { id: pedidoId })
+  const pecas = await db.list('pecas', { pedido_id: pedidoId })
+  const ruins = pecas.filter((p) => p.status === 'Ruim').sort((a, b) => a.serial.localeCompare(b.serial))
+  const fotos = {}
+  for (const p of ruins) if (p.foto_path) fotos[p.id] = await db.url(p.foto_path)
+  const blob = await gerarLaudoPdf({ pedido, pecas, ruins, fotos, analista: analista || pedido.analista_nome, interno })
+  return { pedido, pecas, ruins, blob }
+}
+
+export async function laudoInterno(pedidoId) {
+  return (await montarLaudo(pedidoId, null, true)).blob
+}
+
+export async function concluirAnalise(user, pedidoId) {
+  const { pedido, pecas, ruins, blob } = await montarLaudo(pedidoId, user.nome, false)
+  const laudo_path = await db.upload(`laudos/${pedido.numero}.pdf`, blob, 'application/pdf')
+  const atualizado = await db.update('pedidos', pedidoId, { status: 'Análise concluída', concluido_em: agora(), analista_nome: user.nome, laudo_path, laudo_formato: FORMATO_LAUDO })
+  await auditar(user, `Concluiu a análise de ${pedido.numero}`, 'pedido', pedidoId, { boas: pecas.filter((p) => p.status === 'Boa').length, ruins: ruins.length })
+  avisarSuporte(`Análise concluída: ${pedido.numero}`,
+    `A análise do pedido ${pedido.numero} (${pedido.cliente}) foi concluída por ${user.nome}.\n` +
+    `Peças boas: ${pecas.filter((p) => p.status === 'Boa').length} · Peças ruins: ${ruins.length}.\nO laudo está anexado no Painel do Suporte.`)
+  return { pedido: atualizado, blob }
+}
+
+// Gera de novo o laudo de um pedido concluído (ex.: concluído sem laudo ou após correção).
+export async function gerarLaudo(user, pedidoId) {
+  const [p0] = await db.list('pedidos', { id: pedidoId })
+  const { pedido, blob } = await montarLaudo(pedidoId, p0.analista_nome || user.nome, false)
+  const laudo_path = await db.upload(`laudos/${pedido.numero}.pdf`, blob, 'application/pdf')
+  await db.update('pedidos', pedidoId, { laudo_path, laudo_formato: FORMATO_LAUDO })
+  await auditar(user, `Gerou o laudo de ${pedido.numero}`, 'pedido', pedidoId)
+  return blob
+}
+
+// Devolve o laudo novo se o guardado estiver em formato antigo (e já guarda o novo); senão null.
+export async function laudoAtualizado(user, pedidoId) {
+  const [pedido] = await db.list('pedidos', { id: pedidoId })
+  if (pedido?.laudo_path && pedido.laudo_formato === FORMATO_LAUDO) return null
+  return gerarLaudo(user, pedidoId)
+}
+
+export async function reabrirAnalise(user, pedidoId) {
+  const [pedido] = await db.list('pedidos', { id: pedidoId })
+  await db.update('pedidos', pedidoId, { status: 'Em análise', concluido_em: null })
+  await recalcularPedido(pedidoId)
+  await auditar(user, `Reabriu a análise de ${pedido.numero}`, 'pedido', pedidoId)
+}
+
+export const urlArquivo = (path) => db.url(path)
+
+// ---------------- Suntech ----------------
+export async function criarLote(user, pecaIds) {
+  const lotes = await db.list('lotes_suntech')
+  const ano = new Date().getFullYear()
+  const seq = lotes.filter((l) => l.numero.includes(`-${ano}-`)).length + 1
+  const [lote] = await db.insert('lotes_suntech', { numero: `LOTE-${ano}-${String(seq).padStart(3, '0')}`, status: 'Montando', criado_por_nome: user.nome })
+  await db.updateMany('pecas', pecaIds, { lote_id: lote.id })
+  await auditar(user, `Criou o lote ${lote.numero} com ${pecaIds.length} peça(s)`, 'lote', lote.id)
+  return lote
+}
+export async function enviarLote(user, lote) {
+  await db.update('lotes_suntech', lote.id, { status: 'Enviado', enviado_em: agora() })
+  await auditar(user, `Enviou o lote ${lote.numero} à Suntech`, 'lote', lote.id)
+}
+export async function retornoPecaSuntech(user, peca, resultado) {
+  await db.update('pecas', peca.id, { suntech_resultado: resultado })
+  await auditar(user, `Retorno Suntech de ${peca.serial}: ${resultado}`, 'peca', peca.id)
+}
+export async function fecharLote(user, lote) {
+  await db.update('lotes_suntech', lote.id, { status: 'Retornado', retornado_em: agora() })
+  await auditar(user, `Registrou o retorno do lote ${lote.numero}`, 'lote', lote.id)
+}
+
+// ---------------- Cadastros ----------------
+export async function salvarGarantiaCliente(user, cliente, dias) {
+  await db.update('clientes', cliente.id, { garantia_dias: dias ? Number(dias) : null })
+  await auditar(user, `Garantia de ${cliente.nome}: ${dias || 'padrão'} dias`, 'cliente', cliente.id)
+}
+
+export async function importarSaidas(user, linhas) {
+  await db.upsert('saidas', linhas, 'serial')
+  await auditar(user, `Importou ${linhas.length} data(s) de saída`, 'saidas')
+}
+
+export const listar = (t, m) => db.list(t, m)

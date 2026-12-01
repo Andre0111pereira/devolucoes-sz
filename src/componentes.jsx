@@ -1,0 +1,287 @@
+import React, { useEffect, useState } from 'react'
+import { useApp } from './contexto.jsx'
+import { urlArquivo, listar, adicionarAnexos, atualizarAtendimento, salvarClienteSemNf, desfazerAnalise, gerarLaudo, laudoAtualizado, laudoInterno, reabrirAnalise, removerAnexo } from './lib/api.js'
+import { aguardandoIds, atendimentoVazio, diasParado, fmtData, fmtDataHora, textoEsperada, textoNf, totaisPorModelo } from './lib/regras.js'
+import { CamposAtendimento, EscolherAnexos } from './atendimento.jsx'
+import { backend } from './lib/backend.js'
+import { avisar, baixarArquivo, confirmar } from './lib/dialogos.js'
+
+const COR_STATUS = {
+  'Pendente de chegada': 'b-warn', 'Recebido parcial': 'b-info', Recebido: 'b-info',
+  'Em análise': 'b-navy', 'Análise concluída': 'b-ok',
+  Esperada: 'b-neutro', Recebida: 'b-info', Boa: 'b-ok', Ruim: 'b-bad',
+  Aberto: 'b-bad', Resolvido: 'b-ok', Dentro: 'b-ok', Fora: 'b-bad', 'Sem data de saída': 'b-neutro',
+  Montando: 'b-neutro', Enviado: 'b-warn', Retornado: 'b-ok', Consertada: 'b-ok', 'Sem conserto/descarte': 'b-bad',
+}
+export const Badge = ({ s, children }) => <span className={'badge ' + (COR_STATUS[s] || 'b-neutro')}>{children || s || '—'}</span>
+
+export function Modal({ titulo, onClose, children, largura }) {
+  useEffect(() => {
+    const f = (e) => e.key === 'Escape' && onClose()
+    window.addEventListener('keydown', f)
+    return () => window.removeEventListener('keydown', f)
+  }, [onClose])
+  return (
+    <div className="fundo-modal" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="modal" style={largura ? { width: largura } : null}>
+        <button className="btn peq fechar" onClick={onClose}>Fechar ✕</button>
+        <h2 style={{ marginBottom: 14 }}>{titulo}</h2>
+        {children}
+      </div>
+    </div>
+  )
+}
+
+export function Foto({ path }) {
+  const [url, setUrl] = useState(null)
+  const [grande, setGrande] = useState(false)
+  useEffect(() => { let vivo = true; urlArquivo(path).then((u) => vivo && setUrl(u)); return () => { vivo = false } }, [path])
+  if (!path) return <span className="muted">—</span>
+  if (!url) return <span className="muted">…</span>
+  return (
+    <>
+      <img className="foto-mini" src={url} alt="foto da peça" onClick={(e) => { e.stopPropagation(); setGrande(true) }} />
+      {grande && (
+        <Modal titulo="Foto da peça" onClose={() => setGrande(false)}>
+          <img src={url} alt="foto da peça" style={{ maxWidth: '100%', maxHeight: '75vh', display: 'block', margin: '0 auto', borderRadius: 8 }} />
+        </Modal>
+      )}
+    </>
+  )
+}
+
+// ---- Laudo em PDF ----
+// O laudo abre numa janela dentro do sistema (com Baixar e Abrir em nova aba),
+// em vez de window.open depois de carregar o arquivo, que o Chrome bloqueia como pop-up.
+export function abrirLaudo(path, nome, pedidoId) {
+  window.dispatchEvent(new CustomEvent('sz-laudo', { detail: { path, nome, pedidoId } }))
+}
+export function mostrarLaudo(blob, nome, pedidoId) {
+  window.dispatchEvent(new CustomEvent('sz-laudo', { detail: { blob, nome, pedidoId } }))
+}
+
+export function VisualizadorLaudo() {
+  const { user, recarregar } = useApp()
+  const [pedido, setPedido] = useState(null) // { path?, blob?, nome, pedidoId? }
+  const [versao, setVersao] = useState('cliente') // cliente = laudo guardado, sem destinação; interna = com destinação
+  const [arq, setArq] = useState(null) // { blob, previa, link }
+  const [erro, setErro] = useState('')
+  const online = backend.modo === 'online'
+
+  useEffect(() => {
+    const f = (e) => { setPedido(e.detail); setVersao('cliente') }
+    window.addEventListener('sz-laudo', f)
+    return () => window.removeEventListener('sz-laudo', f)
+  }, [])
+
+  useEffect(() => {
+    if (!pedido) return
+    let vivo = true, criado = null
+    setArq(null); setErro('')
+    ;(async () => {
+      try {
+        let blob = null, caminho = pedido.path
+        if (versao === 'interna') blob = await laudoInterno(pedido.pedidoId)
+        else {
+          if (pedido.pedidoId) {
+            // laudo guardado em formato antigo: refaz no formato atual antes de mostrar
+            const novo = await laudoAtualizado(user, pedido.pedidoId)
+            if (novo) { blob = novo; recarregar() }
+            const [p] = await listar('pedidos', { id: pedido.pedidoId })
+            caminho = p?.laudo_path || caminho
+          }
+          blob = blob || pedido.blob
+        }
+        const urlGuardado = versao === 'cliente' && caminho ? await urlArquivo(caminho) : null
+        if (!blob) {
+          if (!urlGuardado) throw new Error('Arquivo do laudo não encontrado.')
+          blob = await (await fetch(urlGuardado)).blob()
+        }
+        blob = new Blob([blob], { type: 'application/pdf' })
+        // Online, a pré-visualização usa o arquivo guardado; localmente, um link temporário.
+        let previa = urlGuardado
+        if (!online) { criado = URL.createObjectURL(blob); previa = criado }
+        if (vivo) setArq({ blob, previa, link: online ? urlGuardado : criado })
+      } catch (e) { if (vivo) setErro(e.message) }
+    })()
+    return () => { vivo = false; if (criado) URL.revokeObjectURL(criado) }
+  }, [pedido, versao])
+
+  if (!pedido) return null
+  const arquivo = `Laudo ${pedido.nome || ''}${versao === 'interna' ? ' - interno' : ''}.pdf`
+  return (
+    <Modal titulo={`Laudo ${pedido.nome || ''}`} onClose={() => setPedido(null)} largura={1000}>
+      {pedido.pedidoId && (
+        <div className="linha-titulo">
+          <div className="seg">
+            <button className={versao === 'cliente' ? 'on' : ''} onClick={() => setVersao('cliente')}>Para o cliente</button>
+            <button className={versao === 'interna' ? 'on' : ''} onClick={() => setVersao('interna')}>Interno (com destinação)</button>
+          </div>
+          <span className="muted">{versao === 'cliente'
+            ? 'Problema reportado, problema identificado e foto. Esta é a versão que pode ser enviada ao cliente.'
+            : 'Inclui destinação e depósito. Uso interno, não enviar ao cliente.'}</span>
+        </div>
+      )}
+      {erro && <div className="alerta bad">{erro}</div>}
+      {!arq && !erro && <div className="vazio">Carregando o laudo…</div>}
+      {arq && (
+        <>
+          <div className="chips" style={{ marginBottom: 10 }}>
+            <button className="btn laranja" onClick={() => baixarArquivo(arquivo, arq.blob)}>⬇ Baixar PDF</button>
+            {arq.link && <a className="btn" href={arq.link} target="_blank" rel="noreferrer">Abrir em nova aba</a>}
+          </div>
+          {arq.previa
+            ? <iframe title="Laudo" src={arq.previa} style={{ width: '100%', height: '72vh', border: '1px solid var(--line)', borderRadius: 8 }} />
+            : <div className="alerta info">A versão interna não fica guardada no sistema: use <b>Baixar PDF</b> para abrir.</div>}
+        </>
+      )}
+    </Modal>
+  )
+}
+
+// Mostra o relato da peça só quando é diferente do relato do pedido inteiro.
+export function Reportado({ peca, pedido }) {
+  const r = peca.problema_reportado
+  if (!r) return <span className="muted">—</span>
+  if (pedido?.problema_reportado && r === pedido.problema_reportado) return <span className="muted">igual ao pedido</span>
+  return <span>{r}</span>
+}
+
+export function DiasParado({ pedido, limite }) {
+  const d = diasParado(pedido)
+  if (pedido.status === 'Análise concluída') return <span className="muted">—</span>
+  const cls = pedido.status === 'Pendente de chegada' && d > limite ? 'b-bad' : d > limite ? 'b-warn' : 'b-neutro'
+  return <span className={'badge ' + cls}>{d} {d === 1 ? 'dia' : 'dias'}</span>
+}
+
+// ---- Dados do atendimento no detalhe do pedido ----
+function Anexo({ anexo, onRemover }) {
+  const [url, setUrl] = useState(null)
+  const [ver, setVer] = useState(false)
+  useEffect(() => {
+    let vivo = true
+    urlArquivo(anexo.path).then((u) => { if (vivo) setUrl(u) }).catch(() => {})
+    return () => { vivo = false }
+  }, [anexo.path])
+  const baixar = async () => { try { baixarArquivo(anexo.nome, await (await fetch(url)).blob()) } catch (e) { avisar('Não foi possível abrir o anexo.') } }
+  const imagem = anexo.tipo?.startsWith('image/')
+  return (
+    <span className="chip" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+      {imagem ? '🖼' : '📄'}
+      {url ? (imagem ? <a href="#" onClick={(e) => { e.preventDefault(); setVer(true) }}>{anexo.nome}</a> : <a href="#" onClick={(e) => { e.preventDefault(); baixar() }}>{anexo.nome}</a>) : anexo.nome}
+      <span className="muted" style={{ fontSize: 12 }}>{fmtData(anexo.em)} · {anexo.por}</span>
+      {onRemover && <button className="btn peq" style={{ padding: '0 6px' }} title="Remover anexo" onClick={onRemover}>✕</button>}
+      {ver && <Modal titulo={anexo.nome} onClose={() => setVer(false)}><img src={url} alt={anexo.nome} style={{ maxWidth: '100%', maxHeight: '75vh', display: 'block', margin: '0 auto' }} /></Modal>}
+    </span>
+  )
+}
+
+function DadosAtendimento({ pedido }) {
+  const { user, dados, recarregar } = useApp()
+  const clienteCad = dados.clientes.find((c) => c.nome === pedido.cliente)
+  const [lembrarSemNf, setLembrarSemNf] = useState(false)
+  const [editando, setEditando] = useState(false)
+  const [valor, setValor] = useState(null)
+  const [novos, setNovos] = useState([])
+  const [erro, setErro] = useState('')
+  const [salvando, setSalvando] = useState(false)
+  const abrir = () => {
+    const v = atendimentoVazio()
+    for (const k of Object.keys(v)) if (pedido[k] != null) v[k] = pedido[k]
+    setValor(v); setNovos([]); setErro(''); setLembrarSemNf(!!clienteCad?.sem_nf); setEditando(true)
+  }
+  const linha = (rot, val) => (val ? <div><span className="muted">{rot}:</span> {val}</div> : null)
+  const nfCls = pedido.nf_situacao === 'Com NF' ? 'b-ok' : pedido.nf_situacao === 'Sem NF' ? 'b-neutro' : 'b-warn'
+  const anexos = pedido.anexos || []
+  return (
+    <div className="card" style={{ padding: '12px 14px', marginBottom: 12, background: '#fafbfd' }}>
+      <div className="linha-titulo" style={{ marginBottom: 6 }}>
+        <b>Dados do atendimento</b>
+        <span className={'badge ' + nfCls}>{textoNf(pedido)}</span>
+        {pedido.envio_forma && <span className="badge b-info">{pedido.envio_forma}{pedido.envio_rastreio ? ` · ${pedido.envio_rastreio}` : ''}</span>}
+        <div className="dir"><button className="btn peq" onClick={abrir}>✏️ Editar dados / anexar</button></div>
+      </div>
+      <div className="grid g3" style={{ gap: 4, fontSize: 14 }}>
+        {linha('Contato', pedido.contato_nome)}
+        {linha('Telefone', pedido.contato_telefone)}
+        {linha('E-mail', pedido.contato_email)}
+        {linha('Chamado', pedido.chamado)}
+        {linha('Rastreio', !pedido.envio_forma && pedido.envio_rastreio)}
+        {linha('Instalado em', pedido.local_instalacao)}
+        {linha('Parou em', pedido.parou_em && fmtData(pedido.parou_em))}
+      </div>
+      {anexos.length > 0 && <div className="chips" style={{ marginTop: 8 }}>{anexos.map((a) => <Anexo key={a.path} anexo={a}
+        onRemover={async () => { if (await confirmar(`Remover o anexo "${a.nome}"?`)) { await removerAnexo(user, pedido.id, a.path); recarregar() } }} />)}</div>}
+      {editando && (
+        <Modal titulo={`Dados do atendimento · ${pedido.numero}`} onClose={() => setEditando(false)}>
+          <CamposAtendimento valor={valor} onChange={setValor} nomeCliente={pedido.cliente}
+            lembrarSemNf={lembrarSemNf} onLembrarSemNf={clienteCad ? setLembrarSemNf : undefined} />
+          <div style={{ marginTop: 12 }}><EscolherAnexos arquivos={novos} onChange={setNovos} /></div>
+          {erro && <div className="alerta bad" style={{ marginTop: 10 }}>{erro}</div>}
+          <div style={{ marginTop: 14 }}>
+            <button className="btn primario" disabled={salvando} onClick={async () => {
+              setSalvando(true); setErro('')
+              try {
+                await atualizarAtendimento(user, pedido.id, valor)
+                if (clienteCad && !!clienteCad.sem_nf !== lembrarSemNf) await salvarClienteSemNf(user, clienteCad, lembrarSemNf)
+                if (novos.length) await adicionarAnexos(user, pedido.id, novos)
+                recarregar(); setEditando(false)
+              } catch (e) { setErro(e.message) }
+              setSalvando(false)
+            }}>{salvando ? 'Salvando…' : 'Salvar'}</button>
+          </div>
+        </Modal>
+      )}
+    </div>
+  )
+}
+
+export function DetalhePedido({ pedido, onClose }) {
+  const { dados, user, recarregar } = useApp()
+  const pecas = dados.pecas.filter((p) => p.pedido_id === pedido.id).sort((a, b) => a.serial.localeCompare(b.serial))
+  const atual = dados.pedidos.find((p) => p.id === pedido.id) || pedido
+  const podeEditar = user.perfil !== 'suporte'
+  return (
+    <Modal titulo={`${atual.numero} · ${atual.cliente}`} onClose={onClose}>
+      <div className="chips" style={{ marginBottom: 12 }}>
+        <Badge s={atual.status} />
+        <span className="chip">{atual.tipo === 'DEV' ? 'Devolução' : 'Assistência'}</span>
+        <span className="chip">{atual.retornavel ? 'Retornável' : 'Descartável'}</span>
+        <span className="chip">Aberto em {fmtDataHora(atual.criado_em)} por {atual.criado_por_nome}</span>
+        <span className="chip">Recebido: <b>{atual.qtd_recebida}/{textoEsperada(atual)}</b></span>
+        {atual.lote_sc_id && <span className="badge b-info">Origem: recebimento sem pedido {dados.lotesSc.find((l) => l.id === atual.lote_sc_id)?.numero || ''}{atual.processo_externo ? ` · processo ${atual.processo_externo}` : ''}</span>}
+        {atual.ids_na_chegada && <span className={'badge ' + (aguardandoIds(atual) ? 'b-warn' : 'b-neutro')}>{aguardandoIds(atual) ? 'IDs serão identificados na chegada' : 'IDs identificados na chegada'}</span>}
+        {totaisPorModelo(pecas).map(([m, n]) => <span key={m} className="chip">{m}<b>{n}</b></span>)}
+      </div>
+      {atual.problema_reportado && <div className="alerta info" style={{ marginBottom: 10 }}><div><b>Problema reportado pelo cliente:</b> {atual.problema_reportado}</div></div>}
+      {atual.observacao && <p className="muted">Obs. interna: {atual.observacao}</p>}
+      <DadosAtendimento pedido={atual} />
+      <div className="linha-titulo">
+        {atual.laudo_path && <button className="btn laranja" onClick={() => abrirLaudo(atual.laudo_path, atual.numero, atual.id)}>📄 Ver laudo (PDF)</button>}
+        {atual.laudo_path && podeEditar && <button className="btn" title="Gera o laudo de novo com os dados atuais" onClick={async () => { const b = await gerarLaudo(user, atual.id); recarregar(); mostrarLaudo(b, atual.numero, atual.id) }}>Atualizar laudo</button>}
+        {atual.status === 'Análise concluída' && !atual.laudo_path && (
+          <button className="btn laranja" onClick={async () => { const b = await gerarLaudo(user, atual.id); recarregar(); mostrarLaudo(b, atual.numero, atual.id) }}>Gerar laudo (PDF)</button>
+        )}
+        {atual.status === 'Análise concluída' && podeEditar && (
+          <button className="btn" onClick={async () => { if (await confirmar('Reabrir a análise deste pedido?')) { await reabrirAnalise(user, atual.id); recarregar() } }}>Reabrir análise</button>
+        )}
+      </div>
+      <div className="tabela-rolagem">
+        <table>
+          <thead><tr><th>ID</th><th>Modelo</th><th>Status</th><th>Recebida em</th><th>Garantia</th><th>Reportado</th><th>Identificado</th><th>Foto</th><th>Destinação</th><th>Depósito</th>{podeEditar && <th></th>}</tr></thead>
+          <tbody>
+            {pecas.map((p) => (
+              <tr key={p.id}>
+                <td className="mono">{p.serial}</td><td>{p.modelo}</td><td><Badge s={p.status} /></td>
+                <td>{fmtDataHora(p.recebido_em)}</td><td>{p.garantia ? <Badge s={p.garantia} /> : '—'}</td>
+                <td><Reportado peca={p} pedido={atual} /></td><td>{p.problema || '—'}</td><td><Foto path={p.foto_path} /></td><td>{p.destinacao || '—'}</td><td>{p.deposito || '—'}</td>
+                {podeEditar && <td>{(p.status === 'Boa' || p.status === 'Ruim') && atual.status !== 'Análise concluída' &&
+                  <button className="btn peq" onClick={async () => { await desfazerAnalise(user, p); recarregar() }}>Desfazer</button>}</td>}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Modal>
+  )
+}

@@ -1,0 +1,157 @@
+import React, { useEffect, useState } from 'react'
+import { backend } from './lib/backend.js'
+import { ProvedorDados, useApp } from './contexto.jsx'
+import { diasParado } from './lib/regras.js'
+import { Modal, VisualizadorLaudo } from './componentes.jsx'
+import { avisar } from './lib/dialogos.js'
+import AbrirPedido from './pages/AbrirPedido.jsx'
+import PainelSuporte from './pages/PainelSuporte.jsx'
+import PainelTV from './pages/PainelTV.jsx'
+import Bipagem from './pages/Bipagem.jsx'
+import Analise from './pages/Analise.jsx'
+import Suntech from './pages/Suntech.jsx'
+import Indicadores from './pages/Indicadores.jsx'
+import Configuracoes from './pages/Configuracoes.jsx'
+import Dialogos from './Dialogos.jsx'
+
+const ABAS = [
+  { id: 'abrir', nome: 'Abrir pedido', perfis: ['suporte', 'gestao'], C: AbrirPedido },
+  { id: 'suporte', nome: 'Painel do Suporte', perfis: ['suporte', 'gestao'], C: PainelSuporte },
+  { id: 'bipagem', nome: 'Bipagem e recebimento', perfis: ['laboratorio', 'gestao'], C: Bipagem },
+  { id: 'analise', nome: 'Análise e baixa', perfis: ['laboratorio', 'gestao'], C: Analise },
+  { id: 'suntech', nome: 'Suntech', perfis: ['laboratorio', 'gestao'], C: Suntech },
+  { id: 'tv', nome: 'Painel TV', perfis: ['suporte', 'laboratorio', 'gestao'], C: PainelTV },
+  { id: 'indicadores', nome: 'Indicadores', perfis: ['gestao'], C: Indicadores },
+  { id: 'config', nome: 'Configurações e auditoria', perfis: ['gestao'], C: Configuracoes },
+]
+const NOME_PERFIL = { suporte: 'Suporte', laboratorio: 'Laboratório', gestao: 'Gestão' }
+
+function useHash() {
+  const rota = () => location.hash.replace(/^#\/?/, '')
+  const [h, setH] = useState(rota)
+  useEffect(() => { const f = () => setH(rota()); window.addEventListener('hashchange', f); return () => window.removeEventListener('hashchange', f) }, [])
+  return [h, (v) => { location.hash = '#' + v; setH(v) }]
+}
+
+function Login() {
+  const [email, setEmail] = useState('')
+  const [senha, setSenha] = useState('')
+  const [erro, setErro] = useState('')
+  const [ocupado, setOcupado] = useState(false)
+  return (
+    <div className="login">
+      <div className="card">
+        <img src="./logo-horizontal.png" alt="Santos & Zanon" />
+        <h2 style={{ textAlign: 'center' }}>Devoluções e Assistência</h2>
+        {backend.usuariosDemo ? (
+          <>
+            <div className="demo-aviso">
+              {backend.zerado ? <><b>Teste em campo.</b> Os dados ficam no computador que está rodando o sistema e são os mesmos para todos na rede. Escolha seu perfil:</> : backend.modo === 'online' ? <><b>Ambiente de teste.</b> Os dados ficam guardados online e são compartilhados com quem tem acesso a este link. Escolha seu perfil:</> : <><b>Modo demonstração.</b> O Supabase ainda não foi configurado; os dados são fictícios{backend.compartilhado ? ' e compartilhados entre os navegadores deste computador' : ' e ficam só neste navegador'}. Escolha um perfil:</>}
+            </div>
+            <div className="grid">
+              {backend.usuariosDemo.map((u) => (
+                <button key={u.id} className="btn primario" style={{ justifyContent: 'center', padding: 12 }} onClick={() => backend.loginDemo(u.id)}>
+                  Entrar como {u.nome}
+                </button>
+              ))}
+            </div>
+          </>
+        ) : (
+          <form className="grid" style={{ marginTop: 14 }} onSubmit={async (e) => {
+            e.preventDefault(); setErro(''); setOcupado(true)
+            try { await backend.login(email, senha) } catch (er) { setErro(er.message === 'Invalid login credentials' ? 'E-mail ou senha incorretos.' : er.message) }
+            setOcupado(false)
+          }}>
+            <label className="campo">E-mail<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus /></label>
+            <label className="campo">Senha<input type="password" value={senha} onChange={(e) => setSenha(e.target.value)} required /></label>
+            {erro && <div className="alerta bad">{erro}</div>}
+            <button className="btn primario" style={{ justifyContent: 'center', padding: 12 }} disabled={ocupado}>{ocupado ? 'Entrando…' : 'Entrar'}</button>
+          </form>
+        )}
+      </div>
+    </div>
+  )
+}
+
+// Sistema oficial: cada pessoa troca a senha provisória que recebeu da Gestão.
+function TrocarSenha({ onClose }) {
+  const [a, setA] = useState('')
+  const [b, setB] = useState('')
+  const [erro, setErro] = useState('')
+  return (
+    <Modal titulo="Trocar senha" onClose={onClose} largura={420}>
+      <form className="grid" onSubmit={async (e) => {
+        e.preventDefault(); setErro('')
+        if (a.length < 8) return setErro('A senha precisa ter pelo menos 8 caracteres.')
+        if (a !== b) return setErro('As duas senhas não são iguais.')
+        try { await backend.trocarSenha(a); onClose(); avisar('Senha alterada.') } catch (er) { setErro(er.message) }
+      }}>
+        <label className="campo">Nova senha<input type="password" value={a} onChange={(e) => setA(e.target.value)} autoFocus /></label>
+        <label className="campo">Repita a nova senha<input type="password" value={b} onChange={(e) => setB(e.target.value)} /></label>
+        {erro && <div className="alerta bad">{erro}</div>}
+        <div><button className="btn primario">Salvar nova senha</button></div>
+      </form>
+    </Modal>
+  )
+}
+
+function Casca() {
+  const { user, dados, atualizado } = useApp()
+  const [trocandoSenha, setTrocandoSenha] = useState(false)
+  const permitidas = ABAS.filter((a) => a.perfis.includes(user.perfil))
+  const [hash, irPara] = useHash()
+  const aba = permitidas.find((a) => a.id === hash) || permitidas[0]
+
+  if (!dados) return <div className="vazio">Carregando…</div>
+  if (aba.id === 'tv') return <PainelTV sair={() => irPara(permitidas[0].id)} />
+
+  const alertasSuporte = dados.semConhecimento.filter((s) => s.status === 'Aberto').length +
+    dados.lotesSc.filter((l) => l.status === 'Aguardando Suporte').length +
+    dados.pedidos.filter((p) => p.status === 'Pendente de chegada' && diasParado(p) > dados.cfg.dias_alerta_parado).length
+  const C = aba.C
+  return (
+    <div className="app">
+      <header className="topo">
+        <img src="./logo-horizontal.png" alt="Santos & Zanon" />
+        <div>
+          <h1>Devoluções e Assistência</h1>
+          <div className="sub"><span className="dot" /> atualizado {atualizado?.toLocaleString('pt-BR')}{backend.modo === 'demo' && (backend.zerado ? ' · teste em campo' : ' · modo demonstração')}{backend.modo === 'online' && ' · ambiente de teste'}</div>
+        </div>
+        <div className="usuario">
+          <span>{user.nome}</span>{user.nome !== NOME_PERFIL[user.perfil] && <span className="papel">{NOME_PERFIL[user.perfil]}</span>}
+          {backend.trocarSenha && <button onClick={() => setTrocandoSenha(true)} style={{ background: 'transparent', color: '#fff', border: '1px solid rgba(255,255,255,.4)' }}>Trocar senha</button>}
+          <button onClick={() => backend.logout()}>Sair</button>
+          {trocandoSenha && <TrocarSenha onClose={() => setTrocandoSenha(false)} />}
+        </div>
+      </header>
+      <nav className="abas">
+        {permitidas.map((a) => (
+          <button key={a.id} className={a.id === aba.id ? 'ativa' : ''} onClick={() => irPara(a.id)}>
+            {a.nome}
+            {a.id === 'suporte' && alertasSuporte > 0 && <span className="badge b-bad">{alertasSuporte}</span>}
+          </button>
+        ))}
+      </nav>
+      <C irPara={irPara} />
+      <VisualizadorLaudo />
+    </div>
+  )
+}
+
+export default function App() {
+  const [user, setUser] = useState(undefined)
+  const [erroInicio, setErroInicio] = useState('')
+  useEffect(() => {
+    const ler = () => backend.getUser().then(setUser).catch(() => setUser(null))
+    // modo demonstração / online: carrega os dados compartilhados antes de abrir
+    ;(backend.init ? backend.init() : Promise.resolve()).then(ler).catch((e) => setErroInicio(e.message))
+    return backend.onAuth(ler)
+  }, [])
+  if (user === undefined) return <div className="vazio">{erroInicio || 'Carregando…'}</div>
+  return (
+    <>
+      {!user ? <Login /> : <ProvedorDados key={user.id} user={user}><Casca /></ProvedorDados>}
+      <Dialogos />
+    </>
+  )
+}

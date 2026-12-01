@@ -1,0 +1,170 @@
+import { avisar, baixarArquivo } from './dialogos.js'
+// Regras de negócio puras (sem acesso a banco).
+
+export const MODELOS = ['ST8410G', 'ST4410G', 'ST410G', 'SZ ONE', 'GL33', 'Outras tecnologias']
+
+// Ordem importa: prefixos mais longos primeiro.
+const PREFIXOS = [
+  ['20100', 'ST4410G'],
+  ['244', 'ST8410G'],
+  ['109', 'ST410G'],
+  ['54', 'SZ ONE'],
+]
+
+export const NAO_IDENTIFICADO = 'Não identificado'
+
+export function modeloPorId(serial) {
+  const s = String(serial).trim()
+  for (const [p, m] of PREFIXOS) if (s.startsWith(p)) return m
+  return NAO_IDENTIFICADO
+}
+
+// Aceita lista colada (quebra de linha, vírgula, ponto e vírgula, tab ou espaço) ou bipada.
+export function parseIds(texto) {
+  const brutos = String(texto || '')
+    .split(/[\s,;]+/)
+    .map((s) => s.trim().toUpperCase())
+    .filter(Boolean)
+  const vistos = new Set()
+  const ids = []
+  const duplicados = []
+  for (const id of brutos) {
+    if (vistos.has(id)) duplicados.push(id)
+    else { vistos.add(id); ids.push(id) }
+  }
+  return { ids, duplicados }
+}
+
+export function totaisPorModelo(itens, campo = 'modelo') {
+  const t = {}
+  for (const it of itens) t[it[campo]] = (t[it[campo]] || 0) + 1
+  return Object.entries(t).sort((a, b) => b[1] - a[1])
+}
+
+export const STATUS = ['Pendente de chegada', 'Recebido parcial', 'Recebido', 'Em análise', 'Análise concluída']
+
+export const DEPOSITOS = [
+  { cod: 'AN-MATRIZ', nome: 'Departamento de Análise' },
+  { cod: 'ALMOX-MATRIZ', nome: 'Almoxarifado' },
+  { cod: 'SUNT-MANUT', nome: 'Suntech – Manutenção' },
+]
+
+// Status do pedido calculado a partir das peças.
+export function calcularStatus(pedido, pecas) {
+  if (pedido.status === 'Análise concluída') return pedido.status
+  const total = pecas.length
+  const recebidas = pecas.filter((p) => p.status !== 'Esperada').length
+  const analisadas = pecas.filter((p) => p.status === 'Boa' || p.status === 'Ruim').length
+  if (analisadas > 0) return 'Em análise'
+  if (recebidas === 0) return 'Pendente de chegada'
+  // Pedido com IDs identificados na chegada: só fica "Recebido" quando o laboratório conclui o recebimento.
+  if (pedido.ids_na_chegada && !pedido.recebimento_fechado) return 'Recebido parcial'
+  if (recebidas < total) return 'Recebido parcial'
+  return 'Recebido'
+}
+
+export function diasEntre(a, b = new Date()) {
+  if (!a) return null
+  return Math.floor((paraData(b) - paraData(a)) / 86400000)
+}
+
+// Dias parado = dias desde a última movimentação relevante do pedido.
+export function diasParado(pedido) {
+  if (pedido.status === 'Análise concluída') return 0
+  const ref = pedido.analise_inicio_em || pedido.recebido_em || pedido.criado_em
+  return diasEntre(ref)
+}
+
+export function verificarGarantia(dataSaida, dataRef, dias) {
+  if (!dataSaida) return { status: 'Sem data de saída', dias: null }
+  const d = diasEntre(dataSaida, dataRef || new Date())
+  return { status: d <= dias ? 'Dentro' : 'Fora', dias: d, limite: dias }
+}
+
+// Datas sem hora (AAAA-MM-DD) são lidas ao meio-dia para não "voltar um dia" no fuso do Brasil.
+const paraData = (d) => (typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) ? new Date(d + 'T12:00:00') : new Date(d))
+export const fmtData = (d) => (d ? paraData(d).toLocaleDateString('pt-BR') : '—')
+export const fmtDataHora = (d) =>
+  d ? new Date(d).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '—'
+
+// CSV com ";" e BOM, abre direto no Excel em português.
+export function baixarCsv(nome, linhas) {
+  if (!linhas.length) { avisar('Nada para exportar com esses filtros.'); return }
+  const cols = Object.keys(linhas[0])
+  const esc = (v) => {
+    if (v === null || v === undefined) return ''
+    const s = String(v)
+    return /[;"\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s
+  }
+  const csv = [cols.join(';'), ...linhas.map((l) => cols.map((c) => esc(l[c])).join(';'))].join('\r\n')
+  const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' })
+  baixarArquivo(nome, blob)
+}
+
+// Reduz a foto antes de enviar (economiza o armazenamento gratuito do Supabase).
+export function reduzirImagem(file, max = 1200, qualidade = 0.8) {
+  return new Promise((resolve, reject) => {
+    const img = new Image()
+    img.onload = () => {
+      const k = Math.min(1, max / Math.max(img.width, img.height))
+      const c = document.createElement('canvas')
+      c.width = Math.round(img.width * k)
+      c.height = Math.round(img.height * k)
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height)
+      c.toBlob((b) => (b ? resolve(b) : reject(new Error('Falha ao converter a foto'))), 'image/jpeg', qualidade)
+      URL.revokeObjectURL(img.src)
+    }
+    img.onerror = () => reject(new Error('Arquivo de imagem inválido'))
+    img.src = URL.createObjectURL(file)
+  })
+}
+
+export const blobParaDataUrl = (blob) =>
+  new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(blob) })
+
+// ---- Dados do atendimento (abertura do pedido) ----
+export const FORMAS_ENVIO = ['Coleta', 'Correios', 'Transportadora', 'Motoboy', 'Motorista', 'Cliente entrega', 'Outro']
+export const STATUS_LOTE_SC = ['Recebendo', 'Aguardando Suporte', 'Convertido em pedido', 'Encerrado', 'Cancelado']
+export const NF_SITUACOES = ['NF pendente', 'Com NF', 'Sem NF']
+export const CAMPOS_ATENDIMENTO = {
+  contato_nome: 'Contato (quem ligou)',
+  contato_telefone: 'Telefone',
+  contato_email: 'E-mail',
+  chamado: 'Nº do chamado',
+  envio_forma: 'Forma de envio',
+  envio_rastreio: 'Código de rastreio',
+  nf_situacao: 'Situação da NF',
+  nf_numero: 'Nº da NF de retorno',
+  local_instalacao: 'Onde estava instalado',
+  parou_em: 'Parou de funcionar em',
+}
+export const atendimentoVazio = () => ({ ...Object.fromEntries(Object.keys(CAMPOS_ATENDIMENTO).map((k) => [k, ''])), nf_situacao: 'NF pendente' })
+
+// Texto curto da NF para painéis: "NF 12345", "Sem NF" ou "NF pendente".
+export const textoNf = (p) => (p.nf_situacao === 'Com NF' ? `NF ${p.nf_numero || '?'}` : p.nf_situacao || 'NF pendente')
+
+// Quantidade esperada para exibir: em pedidos sem IDs, mostra a estimativa até concluir o recebimento.
+export const aguardandoIds = (p) => !!p.ids_na_chegada && !p.recebimento_fechado
+export const textoEsperada = (p) => (aguardandoIds(p) ? (p.qtd_estimada ? `~${p.qtd_estimada}` : '?') : p.qtd_esperada)
+
+// Leitor bipando rápido pode juntar dois IDs na mesma leitura (ex.: 20100066992010029426).
+// Separa por espaço/vírgula e, se um texto só de números for 2 a 4 IDs de prefixo conhecido
+// colados com o mesmo tamanho, divide. Textos longos demais que não se dividem são marcados.
+export function separarLeitura(texto) {
+  const partes = String(texto || '').split(/[\s,;]+/).map((s) => s.trim().toUpperCase()).filter(Boolean)
+  const out = []
+  for (const s of partes) {
+    let dividido = null
+    if (/^\d{16,}$/.test(s)) {
+      for (const n of [2, 3, 4]) {
+        if (s.length % n) continue
+        const t = s.length / n
+        const pedacos = Array.from({ length: n }, (_, i) => s.slice(i * t, i * t + t))
+        if (t >= 8 && pedacos.every((p) => modeloPorId(p) !== NAO_IDENTIFICADO)) { dividido = pedacos; break }
+      }
+    }
+    if (dividido) out.push(...dividido.map((serial) => ({ serial, dividido: true })))
+    else out.push({ serial: s, suspeito: /^\d{16,}$/.test(s) })
+  }
+  return out
+}
