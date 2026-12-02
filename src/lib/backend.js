@@ -11,7 +11,26 @@ const URL_SB = import.meta.env.VITE_SUPABASE_URL
 const KEY_SB = import.meta.env.VITE_SUPABASE_ANON_KEY
 
 // ======================= SUPABASE =======================
+// Link do e-mail de convite (ou de recuperação de senha): a pessoa entra logada pelo link,
+// mas ainda não tem senha. Guardamos isso antes do Supabase ler e limpar o endereço.
+const CHAVE_DEFINIR_SENHA = 'sz-definir-senha'
+function lerLinkDoEmail() {
+  let erro = ''
+  try {
+    const h = new URLSearchParams(location.hash.replace(/^#\/?/, ''))
+    if (['invite', 'recovery'].includes(h.get('type')) && h.get('access_token')) sessionStorage.setItem(CHAVE_DEFINIR_SENHA, '1')
+    if (h.get('error_description')) {
+      erro = h.get('error_code') === 'otp_expired'
+        ? 'O link do e-mail expirou ou já foi usado. Peça à Gestão para enviar um novo convite.'
+        : h.get('error_description').replace(/\+/g, ' ')
+      history.replaceState(null, '', location.pathname + location.search)
+    }
+  } catch { /* navegador sem sessionStorage: segue sem o aviso */ }
+  return erro
+}
+
 function supabaseBackend() {
+  const erroLink = lerLinkDoEmail()
   const sb = createClient(URL_SB, KEY_SB)
   const chk = ({ data, error }) => { if (error) throw new Error(error.message); return data }
   let perfilCache = null
@@ -22,6 +41,8 @@ function supabaseBackend() {
       const { data } = await sb.auth.getSession()
       const u = data.session?.user
       if (!u) return null
+      // o Supabase já leu o token do link do e-mail: tira do endereço para não atrapalhar a navegação entre abas
+      if (/access_token=/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search)
       if (perfilCache?.id === u.id) return perfilCache
       const p = chk(await sb.from('profiles').select('*').eq('id', u.id).maybeSingle())
       // Na tela e no registro aparece o perfil (Suporte, Laboratório, Gestão), não o nome da pessoa.
@@ -36,7 +57,15 @@ function supabaseBackend() {
       return this.getUser()
     },
     async logout() { perfilCache = null; await sb.auth.signOut() },
-    async trocarSenha(nova) { chk(await sb.auth.updateUser({ password: nova })) },
+    async trocarSenha(nova) {
+      chk(await sb.auth.updateUser({ password: nova }))
+      try { sessionStorage.removeItem(CHAVE_DEFINIR_SENHA) } catch { /* ignora */ }
+    },
+    // true quando a pessoa entrou pelo link do convite e ainda precisa criar a senha
+    precisaDefinirSenha() {
+      try { return sessionStorage.getItem(CHAVE_DEFINIR_SENHA) === '1' } catch { return false }
+    },
+    erroLink,
     onAuth(cb) {
       const { data } = sb.auth.onAuthStateChange((evento) => { if (evento === 'TOKEN_REFRESHED') return; perfilCache = null; cb() })
       return () => data.subscription.unsubscribe()

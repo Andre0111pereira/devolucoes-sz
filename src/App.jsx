@@ -68,7 +68,7 @@ function Login() {
           }}>
             <label className="campo">E-mail<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus /></label>
             <label className="campo">Senha<input type="password" value={senha} onChange={(e) => setSenha(e.target.value)} required /></label>
-            {erro && <div className="alerta bad">{erro}</div>}
+            {(erro || backend.erroLink) && <div className="alerta bad">{erro || backend.erroLink}</div>}
             <button className="btn primario" style={{ justifyContent: 'center', padding: 12 }} disabled={ocupado}>{ocupado ? 'Entrando…' : 'Entrar'}</button>
           </form>
         )}
@@ -77,24 +77,52 @@ function Login() {
   )
 }
 
-// Sistema oficial: cada pessoa troca a senha provisória que recebeu da Gestão.
-function TrocarSenha({ onClose }) {
+// Formulário de senha nova (usado ao trocar a senha e no primeiro acesso pelo convite).
+function FormSenha({ onPronto, botao = 'Salvar nova senha' }) {
   const [a, setA] = useState('')
   const [b, setB] = useState('')
   const [erro, setErro] = useState('')
+  const [ocupado, setOcupado] = useState(false)
+  return (
+    <form className="grid" onSubmit={async (e) => {
+      e.preventDefault(); setErro('')
+      if (a.length < 8) return setErro('A senha precisa ter pelo menos 8 caracteres.')
+      if (a !== b) return setErro('As duas senhas não são iguais.')
+      setOcupado(true)
+      try { await backend.trocarSenha(a); onPronto() } catch (er) {
+        setErro(/different from the old/i.test(er.message) ? 'A nova senha precisa ser diferente da atual.' : er.message)
+      }
+      setOcupado(false)
+    }}>
+      <label className="campo">Nova senha<input type="password" value={a} onChange={(e) => setA(e.target.value)} autoComplete="new-password" autoFocus /></label>
+      <label className="campo">Repita a nova senha<input type="password" value={b} onChange={(e) => setB(e.target.value)} autoComplete="new-password" /></label>
+      {erro && <div className="alerta bad">{erro}</div>}
+      <div><button className="btn primario" disabled={ocupado}>{ocupado ? 'Salvando…' : botao}</button></div>
+    </form>
+  )
+}
+
+// Primeiro acesso pelo link do e-mail de convite: a pessoa cria a senha antes de usar o sistema.
+function DefinirSenha({ user, onPronto }) {
+  return (
+    <div className="login">
+      <div className="card">
+        <img src="./logo-horizontal.png" alt="Santos & Zanon" />
+        <h2 style={{ textAlign: 'center' }}>Bem-vindo(a)!</h2>
+        <p className="muted" style={{ textAlign: 'center', margin: '4px 0 14px' }}>
+          Crie a sua senha para acessar o sistema.<br />Nos próximos acessos, entre com <b>{user.email}</b> e essa senha.
+        </p>
+        <FormSenha onPronto={onPronto} botao="Criar senha e entrar" />
+      </div>
+    </div>
+  )
+}
+
+// Sistema oficial: cada pessoa troca a própria senha.
+function TrocarSenha({ onClose }) {
   return (
     <Modal titulo="Trocar senha" onClose={onClose} largura={420}>
-      <form className="grid" onSubmit={async (e) => {
-        e.preventDefault(); setErro('')
-        if (a.length < 8) return setErro('A senha precisa ter pelo menos 8 caracteres.')
-        if (a !== b) return setErro('As duas senhas não são iguais.')
-        try { await backend.trocarSenha(a); onClose(); avisar('Senha alterada.') } catch (er) { setErro(er.message) }
-      }}>
-        <label className="campo">Nova senha<input type="password" value={a} onChange={(e) => setA(e.target.value)} autoFocus /></label>
-        <label className="campo">Repita a nova senha<input type="password" value={b} onChange={(e) => setB(e.target.value)} /></label>
-        {erro && <div className="alerta bad">{erro}</div>}
-        <div><button className="btn primario">Salvar nova senha</button></div>
-      </form>
+      <FormSenha onPronto={() => { onClose(); avisar('Senha alterada.') }} />
     </Modal>
   )
 }
@@ -148,6 +176,7 @@ function Casca() {
 export default function App() {
   const [user, setUser] = useState(undefined)
   const [erroInicio, setErroInicio] = useState('')
+  const [definirSenha, setDefinirSenha] = useState(() => !!backend.precisaDefinirSenha?.())
   useEffect(() => {
     const ler = () => backend.getUser().then(setUser).catch(() => setUser(null))
     // modo demonstração / online: carrega os dados compartilhados antes de abrir
@@ -157,7 +186,7 @@ export default function App() {
   if (user === undefined) return <div className="vazio">{erroInicio || 'Carregando…'}</div>
   return (
     <>
-      {!user ? <Login /> : <ProvedorDados key={user.id} user={user}><Casca /></ProvedorDados>}
+      {!user ? <Login /> : definirSenha ? <DefinirSenha user={user} onPronto={() => setDefinirSenha(false)} /> : <ProvedorDados key={user.id} user={user}><Casca /></ProvedorDados>}
       <Dialogos />
     </>
   )
