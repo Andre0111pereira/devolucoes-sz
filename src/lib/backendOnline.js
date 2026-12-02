@@ -12,7 +12,7 @@ const limpo = (obj) => JSON.parse(JSON.stringify(obj)) // remove undefined
 const casa = (row, match) => Object.entries(match).every(([k, v]) => (Array.isArray(v) ? v.includes(row[k]) : row[k] === v))
 const espera = (ms) => new Promise((r) => setTimeout(r, ms))
 
-const TIPOS_ARQUIVO = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'application/pdf', 'text/csv', 'text/plain', 'application/json', 'text/markdown']
+const TIPOS_ARQUIVO = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'video/mp4', 'video/webm', 'video/quicktime', 'application/pdf', 'text/csv', 'text/plain', 'application/json', 'text/markdown']
 
 export function backendOnline() {
   let db = null, assets = null, userCap = null

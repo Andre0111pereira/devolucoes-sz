@@ -61,8 +61,8 @@ export function CamposAtendimento({ valor, onChange, clienteSemNf, lembrarSemNf,
 export function EscolherAnexos({ arquivos, onChange }) {
   return (
     <div>
-      <label className="btn" style={{ cursor: 'pointer' }}>📎 Anexar arquivos do cliente
-        <input type="file" multiple hidden accept="image/*,.pdf,.eml,.msg,.txt,.doc,.docx,.xls,.xlsx"
+      <label className="btn" style={{ cursor: 'pointer' }}>📎 Anexar fotos, vídeos ou arquivos do cliente
+        <input type="file" multiple hidden accept="image/*,video/*,.pdf,.eml,.msg,.txt,.doc,.docx,.xls,.xlsx"
           onChange={(e) => { onChange([...arquivos, ...e.target.files]); e.target.value = '' }} />
       </label>
       {arquivos.length > 0 && (

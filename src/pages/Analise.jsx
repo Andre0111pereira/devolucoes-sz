@@ -1,9 +1,35 @@
 import React, { useMemo, useState } from 'react'
 import { useApp } from '../contexto.jsx'
-import { Badge, Foto, Modal, Reportado, mostrarLaudo } from '../componentes.jsx'
-import { concluirAnalise, concluirRecebimento, desfazerAnalise, marcarBoas, registrarRuim } from '../lib/api.js'
+import { Badge, Foto, ListaAnexos, Modal, Reportado, mostrarLaudo } from '../componentes.jsx'
+import { concluirAnalise, concluirRecebimento, desfazerAnalise, marcarBoas, registrarRuim, salvarDadosAnalise } from '../lib/api.js'
 import { DEPOSITOS, aguardandoIds, diasParado, fmtData, textoEsperada, totaisPorModelo } from '../lib/regras.js'
 import { avisar, confirmar, guardar } from '../lib/dialogos.js'
+
+// Data/hora no formato do campo do navegador (AAAA-MM-DDTHH:mm), no fuso local.
+const paraCampo = (iso) => {
+  if (!iso) return ''
+  const d = new Date(iso)
+  const p = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`
+}
+const deCampo = (v) => (v ? new Date(v).toISOString() : null)
+
+// Campo salvo ao sair dele (última comunicação ou observação técnica da peça).
+function CampoPeca({ peca, campo, tipo }) {
+  const { user, recarregar } = useApp()
+  const inicial = campo === 'ultima_comunicacao' ? paraCampo(peca.ultima_comunicacao) : peca.parecer || ''
+  const [v, setV] = useState(inicial)
+  return (
+    <input type={tipo} value={v} onClick={(e) => e.stopPropagation()} onChange={(e) => setV(e.target.value)}
+      placeholder={campo === 'parecer' ? 'opcional' : undefined}
+      style={{ padding: '4px 6px', fontSize: 13, minWidth: campo === 'parecer' ? 180 : 170 }}
+      onBlur={async () => {
+        if (v === inicial) return
+        try { await salvarDadosAnalise(user, peca, { [campo]: campo === 'ultima_comunicacao' ? deCampo(v) : v }); recarregar() }
+        catch (e) { avisar('Não foi possível salvar: ' + e.message) }
+      }} />
+  )
+}
 
 function FormRuim({ peca, onClose }) {
   const { user, dados, recarregar } = useApp()
@@ -11,6 +37,8 @@ function FormRuim({ peca, onClose }) {
   const [destinacao, setDestinacao] = useState(peca.destinacao || '')
   const [deposito, setDeposito] = useState(peca.deposito || 'AN-MATRIZ')
   const [foto, setFoto] = useState(null)
+  const [parecer, setParecer] = useState(peca.parecer || '')
+  const [ultimaCom, setUltimaCom] = useState(paraCampo(peca.ultima_comunicacao))
   const [previa, setPrevia] = useState(null)
   const [salvando, setSalvando] = useState(false)
   const [erro, setErro] = useState('')
@@ -41,11 +69,19 @@ function FormRuim({ peca, onClose }) {
             </select>
           </label>
         </div>
+        <div className="form-linha">
+          <label className="campo">Observação técnica (opcional · vai no laudo)
+            <input type="text" value={parecer} onChange={(e) => setParecer(e.target.value)} placeholder="Ex.: conector com sinais de umidade" />
+          </label>
+          <label className="campo" style={{ flex: '0 1 220px' }}>Última comunicação
+            <input type="datetime-local" value={ultimaCom} onChange={(e) => setUltimaCom(e.target.value)} />
+          </label>
+        </div>
         {deposito === 'SUNT-MANUT' && <div className="alerta info">A peça ficará disponível na aba Suntech para entrar em um lote de envio.</div>}
         {erro && <div className="alerta bad">{erro}</div>}
         <div><button className="btn primario" disabled={!problema.trim() || !destinacao.trim() || salvando} onClick={async () => {
           setSalvando(true); setErro('')
-          try { await registrarRuim(user, peca, { problema: problema.trim(), destinacao: destinacao.trim(), deposito, foto }); recarregar(); onClose() }
+          try { await registrarRuim(user, peca, { problema: problema.trim(), destinacao: destinacao.trim(), deposito, foto, parecer, ultima_comunicacao: deCampo(ultimaCom) }); recarregar(); onClose() }
           catch (e) { setErro(e.message); setSalvando(false) }
         }}>{salvando ? 'Salvando…' : 'Registrar peça ruim'}</button></div>
       </div>
@@ -111,6 +147,7 @@ export default function Analise() {
               <div className="dir"><button className="btn ok" disabled={ocupado} onClick={concluir}>{ocupado ? 'Gerando laudo…' : '✓ Concluir análise e gerar laudo'}</button></div>
             </div>
             {sel.problema_reportado && <div className="alerta info" style={{ marginBottom: 10 }}><div><b>Problema reportado pelo cliente:</b> {sel.problema_reportado}</div></div>}
+            <ListaAnexos pedido={sel} />
             <div className="chips">
               <span className="chip">A analisar<b>{aAnalisar.length}</b></span>
               <span className="chip">Boas<b>{pecas.filter((p) => p.status === 'Boa').length}</b></span>
@@ -135,11 +172,12 @@ export default function Analise() {
             {!aAnalisar.length ? <div className="vazio">Todas as peças recebidas já foram analisadas.</div> : (
               <div className="tabela-rolagem">
                 <table>
-                  <thead><tr><th style={{ width: 36 }}></th><th>ID</th><th>Modelo</th><th>Problema reportado</th><th>Garantia</th><th></th></tr></thead>
+                  <thead><tr><th style={{ width: 36 }}></th><th>ID</th><th>Modelo</th><th>Problema reportado</th><th>Garantia</th><th>Última comunicação</th><th></th></tr></thead>
                   <tbody>{aAnalisar.map((p) => (
                     <tr key={p.id} className="clicavel" onClick={() => alternar(p.id)}>
                       <td><input type="checkbox" checked={marcadas.has(p.id)} readOnly /></td>
                       <td className="mono">{p.serial}</td><td>{p.modelo}</td><td><Reportado peca={p} pedido={sel} /></td><td>{p.garantia ? <Badge s={p.garantia} /> : '—'}</td>
+                      <td><CampoPeca peca={p} campo="ultima_comunicacao" tipo="datetime-local" /></td>
                       <td className="num"><button className="btn peq perigo" onClick={(e) => { e.stopPropagation(); setRuim(p) }}>Peça ruim…</button></td>
                     </tr>
                   ))}</tbody>
@@ -153,10 +191,12 @@ export default function Analise() {
             {!analisadas.length ? <div className="vazio">Nada analisado ainda.</div> : (
               <div className="tabela-rolagem">
                 <table>
-                  <thead><tr><th>ID</th><th>Modelo</th><th>Resultado</th><th>Problema reportado</th><th>Problema identificado</th><th>Foto</th><th>Destinação</th><th>Depósito</th><th></th></tr></thead>
+                  <thead><tr><th>ID</th><th>Modelo</th><th>Resultado</th><th>Problema reportado</th><th>Problema identificado</th><th>Última comunicação</th><th>Observação técnica</th><th>Foto</th><th>Destinação</th><th>Depósito</th><th></th></tr></thead>
                   <tbody>{analisadas.map((p) => (
                     <tr key={p.id}>
                       <td className="mono">{p.serial}</td><td>{p.modelo}</td><td><Badge s={p.status} /></td><td><Reportado peca={p} pedido={sel} /></td><td>{p.problema || '—'}</td>
+                      <td><CampoPeca peca={p} campo="ultima_comunicacao" tipo="datetime-local" /></td>
+                      <td><CampoPeca peca={p} campo="parecer" tipo="text" /></td>
                       <td><Foto path={p.foto_path} /></td><td>{p.destinacao}</td><td>{p.deposito}</td>
                       <td className="num" style={{ whiteSpace: 'nowrap' }}>
                         {p.status === 'Ruim' && <button className="btn peq" onClick={() => setRuim(p)}>Editar</button>}{' '}

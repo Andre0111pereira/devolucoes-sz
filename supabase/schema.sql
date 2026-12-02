@@ -160,6 +160,8 @@ create table if not exists public.pecas (
   analisado_em timestamptz,
   analisado_por_nome text,
   lote_id uuid references public.lotes_suntech(id),
+  ultima_comunicacao timestamptz,   -- última comunicação do equipamento (vai no laudo)
+  parecer text,                      -- observação técnica da análise (vai no laudo)
   suntech_resultado text check (suntech_resultado in ('Consertada','Sem conserto/descarte')),
   criado_em timestamptz not null default now()
 );
@@ -186,6 +188,8 @@ alter table public.pedidos add column if not exists recebimento_fechado boolean 
 alter table public.pedidos add column if not exists lote_sc_id uuid;
 alter table public.pedidos add column if not exists processo_externo text;
 alter table public.pecas add column if not exists lote_sc_id uuid references public.lotes_sc(id);
+alter table public.pecas add column if not exists ultima_comunicacao timestamptz;
+alter table public.pecas add column if not exists parecer text;
 
 create index if not exists pecas_serial_idx on public.pecas(serial);
 create index if not exists pecas_pedido_idx on public.pecas(pedido_id);
@@ -221,7 +225,8 @@ create table if not exists public.config (
 insert into public.config(chave, valor) values
   ('dias_alerta_parado','7'),
   ('garantia_padrao_dias','90'),
-  ('email_suporte','')
+  ('email_suporte',''),
+  ('analista_laudo','')
 on conflict (chave) do nothing;
 
 -- ---------- Auditoria ----------

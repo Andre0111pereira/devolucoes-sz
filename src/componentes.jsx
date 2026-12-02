@@ -165,14 +165,29 @@ function Anexo({ anexo, onRemover }) {
   }, [anexo.path])
   const baixar = async () => { try { baixarArquivo(anexo.nome, await (await fetch(url)).blob()) } catch (e) { avisar('Não foi possível abrir o anexo.') } }
   const imagem = anexo.tipo?.startsWith('image/')
+  const video = anexo.tipo?.startsWith('video/')
   return (
     <span className="chip" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-      {imagem ? '🖼' : '📄'}
-      {url ? (imagem ? <a href="#" onClick={(e) => { e.preventDefault(); setVer(true) }}>{anexo.nome}</a> : <a href="#" onClick={(e) => { e.preventDefault(); baixar() }}>{anexo.nome}</a>) : anexo.nome}
+      {imagem ? '🖼' : video ? '🎬' : '📄'}
+      {url ? (imagem || video ? <a href="#" onClick={(e) => { e.preventDefault(); setVer(true) }}>{anexo.nome}</a> : <a href="#" onClick={(e) => { e.preventDefault(); baixar() }}>{anexo.nome}</a>) : anexo.nome}
       <span className="muted" style={{ fontSize: 12 }}>{fmtData(anexo.em)} · {anexo.por}</span>
       {onRemover && <button className="btn peq" style={{ padding: '0 6px' }} title="Remover anexo" onClick={onRemover}>✕</button>}
-      {ver && <Modal titulo={anexo.nome} onClose={() => setVer(false)}><img src={url} alt={anexo.nome} style={{ maxWidth: '100%', maxHeight: '75vh', display: 'block', margin: '0 auto' }} /></Modal>}
+      {ver && <Modal titulo={anexo.nome} onClose={() => setVer(false)}>{video
+        ? <video src={url} controls autoPlay playsInline style={{ width: '100%', maxHeight: '75vh', background: '#000', borderRadius: 8 }} />
+        : <img src={url} alt={anexo.nome} style={{ maxWidth: '100%', maxHeight: '75vh', display: 'block', margin: '0 auto' }} />}</Modal>}
     </span>
+  )
+}
+
+// Anexos do cliente (fotos, vídeos, PDF) só para consulta — usado na tela de análise do laboratório.
+export function ListaAnexos({ pedido }) {
+  const anexos = pedido?.anexos || []
+  if (!anexos.length) return null
+  return (
+    <div className="alerta info" style={{ marginBottom: 10, flexDirection: 'column', alignItems: 'stretch' }}>
+      <b>Anexos do cliente ({anexos.length})</b>
+      <div className="chips" style={{ marginTop: 6 }}>{anexos.map((a) => <Anexo key={a.path} anexo={a} />)}</div>
+    </div>
   )
 }
 

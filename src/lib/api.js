@@ -19,7 +19,8 @@ async function avisarSuporte(assunto, mensagem) {
 export async function lerConfig() {
   const rows = await db.list('config')
   const c = Object.fromEntries(rows.map((r) => [r.chave, r.valor]))
-  return { dias_alerta_parado: Number(c.dias_alerta_parado || 7), garantia_padrao_dias: Number(c.garantia_padrao_dias || 90), email_suporte: c.email_suporte || '' }
+  return { dias_alerta_parado: Number(c.dias_alerta_parado || 7), garantia_padrao_dias: Number(c.garantia_padrao_dias || 90), email_suporte: c.email_suporte || '',
+    analista_laudo: c.analista_laudo || '' }
 }
 
 export async function salvarConfig(user, valores) {
@@ -107,7 +108,8 @@ export async function adicionarAnexos(user, pedidoId, arquivos) {
   for (const f of arquivos) {
     const ehImagem = f.type?.startsWith('image/')
     const blob = ehImagem ? await reduzirImagem(f) : f
-    if (db.modo === 'demo' && blob.size > 1.5 * 1024 * 1024) throw new Error(`"${f.name}" é grande demais para o modo demonstração (máx. 1,5 MB).`)
+    if (db.modo === 'demo' && !db.zerado && blob.size > 1.5 * 1024 * 1024) throw new Error(`"${f.name}" é grande demais para o modo demonstração (máx. 1,5 MB).`)
+    if ((db.modo === 'supabase' || db.zerado) && blob.size > 50 * 1024 * 1024) throw new Error(`"${f.name}" passa de 50 MB. Envie um vídeo mais curto ou com resolução menor.`)
     if (db.modo === 'online' && blob.size > 20 * 1024 * 1024) throw new Error(`"${f.name}" passa de 20 MB.`)
     const nome = f.name.replace(/[^\w.\-]+/g, '_')
     const path = await db.upload(`anexos/${pedidoId}/${Date.now()}-${nome}`, blob, ehImagem ? 'image/jpeg' : f.type || 'application/octet-stream')
@@ -459,13 +461,23 @@ export async function marcarBoas(user, pedidoId, pecaIds) {
   await auditar(user, `Marcou ${pecaIds.length} peça(s) como boas`, 'pedido', pedidoId, { pecas: pecaIds })
 }
 
-export async function registrarRuim(user, peca, { problema, destinacao, deposito, foto }) {
+// Dados da análise que vão no laudo: última comunicação do equipamento e observação técnica.
+export async function salvarDadosAnalise(user, peca, campos) {
+  const patch = {}
+  if ('ultima_comunicacao' in campos) patch.ultima_comunicacao = campos.ultima_comunicacao || null
+  if ('parecer' in campos) patch.parecer = campos.parecer?.trim() || null
+  await db.update('pecas', peca.id, patch)
+  await auditar(user, `Atualizou dados da análise de ${peca.serial}`, 'peca', peca.id, patch)
+}
+
+export async function registrarRuim(user, peca, { problema, destinacao, deposito, foto, parecer, ultima_comunicacao }) {
   let foto_path = peca.foto_path || null
   if (foto) {
     const blob = await reduzirImagem(foto)
     foto_path = await db.upload(`fotos/${peca.pedido_id}/${peca.serial}-${Date.now()}.jpg`, blob, 'image/jpeg')
   }
-  await db.update('pecas', peca.id, { status: 'Ruim', problema, destinacao, deposito, foto_path, analisado_em: agora(), analisado_por_nome: user.nome })
+  await db.update('pecas', peca.id, { status: 'Ruim', problema, destinacao, deposito, foto_path, analisado_em: agora(), analisado_por_nome: user.nome,
+    parecer: parecer?.trim() || null, ultima_comunicacao: ultima_comunicacao || null })
   await recalcularPedido(peca.pedido_id)
   await auditar(user, `Registrou ${peca.serial} como ruim`, 'peca', peca.id, { problema, destinacao, deposito })
 }
@@ -478,7 +490,7 @@ export async function desfazerAnalise(user, peca) {
 
 // Versão do layout do laudo. Ao mudar o layout, aumente este número: os laudos guardados
 // em formato antigo são refeitos automaticamente quando alguém abre.
-export const FORMATO_LAUDO = 5
+export const FORMATO_LAUDO = 6
 
 // Monta o PDF. O laudo guardado (que pode ir ao cliente) é a versão sem destinação;
 // a versão interna, com destinação e depósito, é gerada na hora quando alguém pede.
@@ -488,7 +500,9 @@ async function montarLaudo(pedidoId, analista, interno) {
   const ruins = pecas.filter((p) => p.status === 'Ruim').sort((a, b) => a.serial.localeCompare(b.serial))
   const fotos = {}
   for (const p of ruins) if (p.foto_path) fotos[p.id] = await db.url(p.foto_path)
-  const blob = await gerarLaudoPdf({ pedido, pecas, ruins, fotos, analista: analista || pedido.analista_nome, interno })
+  // Nome que assina o laudo: o definido em Configurações (ex.: a analista responsável); senão, o perfil que concluiu.
+  const cfg = await lerConfig()
+  const blob = await gerarLaudoPdf({ pedido, pecas, ruins, fotos, analista: cfg.analista_laudo || analista || pedido.analista_nome, interno })
   return { pedido, pecas, ruins, blob }
 }
 
