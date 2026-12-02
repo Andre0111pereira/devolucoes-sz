@@ -165,6 +165,7 @@ export default function Bipagem({ irPara }) {
       }
       try {
         const r = await biparPeca(user, item.serial, focoRef.current.pedido, focoRef.current.lote)
+        if (r && item.lido) r.lido = item.lido
         setRes(r)
         bipe(r.tipo === 'ok' || r.tipo === 'lote_ok' || r.tipo === 'escolher_pedido')
         focar(r)
@@ -204,6 +205,7 @@ export default function Bipagem({ irPara }) {
                   {res.garantia && <Badge s={res.garantia.status}>Garantia: {res.garantia.status}{res.garantia.dias != null && ` (${res.garantia.dias} de ${res.garantia.limite} dias)`}</Badge>}
                 </div>
               </div>
+              {res.lido && <div className="muted" style={{ fontSize: 13 }}>Etiqueta lida: <span className="mono">{res.lido}</span> → ID <b className="mono">{res.serial}</b></div>}
               <div className="muted">Modelo {res.peca.modelo} · pedido {res.pedido.numero}{res.garantia?.data_saida && ` · saída em ${fmtData(res.garantia.data_saida)}`}</div>
               {res.peca.modelo === NAO_IDENTIFICADO && (
                 <div className="alerta warn" style={{ marginTop: 8, flexWrap: 'wrap' }}>
@@ -223,6 +225,7 @@ export default function Bipagem({ irPara }) {
                 <h3>✓ <span className="mono">{res.serial}</span> incluída no recebimento sem pedido</h3>
                 <div className="dir">{res.garantia && <Badge s={res.garantia.status}>Garantia: {res.garantia.status}</Badge>}</div>
               </div>
+              {res.lido && <div className="muted" style={{ fontSize: 13 }}>Etiqueta lida: <span className="mono">{res.lido}</span> → ID <b className="mono">{res.serial}</b></div>}
               <div className="muted">Modelo {res.peca.modelo} · {res.lote.numero}{res.lote.cliente ? ` · ${res.lote.cliente}` : ''}</div>
               {res.peca.modelo === NAO_IDENTIFICADO && (
                 <div className="alerta warn" style={{ marginTop: 8, flexWrap: 'wrap' }}>

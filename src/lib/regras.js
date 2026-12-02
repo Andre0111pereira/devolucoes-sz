@@ -20,10 +20,27 @@ export function modeloPorId(serial) {
 }
 
 // Aceita lista colada (quebra de linha, vírgula, ponto e vírgula, tab ou espaço) ou bipada.
+// Algumas etiquetas trazem o número completo do equipamento (15 dígitos, formato IMEI)
+// e o ID usado no sistema fica dentro dele. Ex.: ST410G 351541099207837 → ID 109920783
+// (dígitos 6 a 14, começando com o prefixo do modelo). Para incluir outro modelo, acrescente uma linha.
+const REGRAS_LEITURA = [
+  { modelo: 'ST410G', tamanho: 15, inicio: 5, fim: 14, prefixo: '109' },
+]
+export function normalizarId(texto) {
+  const s = String(texto || '').trim().toUpperCase()
+  if (!/^\d+$/.test(s)) return s
+  for (const r of REGRAS_LEITURA) {
+    if (s.length !== r.tamanho) continue
+    const id = s.slice(r.inicio, r.fim)
+    if (id.startsWith(r.prefixo)) return id
+  }
+  return s
+}
+
 export function parseIds(texto) {
   const brutos = String(texto || '')
     .split(/[\s,;]+/)
-    .map((s) => s.trim().toUpperCase())
+    .map((s) => normalizarId(s))
     .filter(Boolean)
   const vistos = new Set()
   const ids = []
@@ -154,12 +171,15 @@ export function separarLeitura(texto) {
   const partes = String(texto || '').split(/[\s,;]+/).map((s) => s.trim().toUpperCase()).filter(Boolean)
   const out = []
   for (const s of partes) {
+    // número completo da etiqueta (ex.: IMEI do ST410G) → ID do sistema
+    const id = normalizarId(s)
+    if (id !== s) { out.push({ serial: id, lido: s }); continue }
     let dividido = null
     if (/^\d{16,}$/.test(s)) {
       for (const n of [2, 3, 4]) {
         if (s.length % n) continue
         const t = s.length / n
-        const pedacos = Array.from({ length: n }, (_, i) => s.slice(i * t, i * t + t))
+        const pedacos = Array.from({ length: n }, (_, i) => normalizarId(s.slice(i * t, i * t + t)))
         if (t >= 8 && pedacos.every((p) => modeloPorId(p) !== NAO_IDENTIFICADO)) { dividido = pedacos; break }
       }
     }
