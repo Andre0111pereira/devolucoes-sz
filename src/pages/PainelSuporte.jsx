@@ -3,7 +3,7 @@ import { useApp } from '../contexto.jsx'
 import { Badge, DetalhePedido, DiasParado, Modal, abrirLaudo, mostrarLaudo } from '../componentes.jsx'
 import { gerarLaudo, resolverSemConhecimento } from '../lib/api.js'
 import { BadgeLote, DetalheLoteSc, resumoTotais } from './LotesSc.jsx'
-import { STATUS, aguardandoIds, diasParado, fmtData, fmtDataHora, textoEsperada, textoNf } from '../lib/regras.js'
+import { STATUS, aguardandoIds, diasParado, fmtData, fmtDataHora, textoEsperada } from '../lib/regras.js'
 
 function ResolverSC({ reg, onClose }) {
   const { user, dados, recarregar } = useApp()
@@ -149,13 +149,12 @@ export default function PainelSuporte({ irPara }) {
         </div>
         <div className="tabela-rolagem">
           <table>
-            <thead><tr><th>Pedido</th><th>Tipo</th><th>Cliente</th><th>Abertura</th><th>Aberto por</th><th>Status</th><th>NF</th><th className="num">Esperada</th><th className="num">Recebida</th><th>Parado</th></tr></thead>
+            <thead><tr><th>Pedido</th><th>Tipo</th><th>Cliente</th><th>Abertura</th><th>Aberto por</th><th>Status</th><th className="num">Esperada</th><th className="num">Recebida</th><th>Parado</th></tr></thead>
             <tbody>
               {lista.map((p) => (
                 <tr key={p.id} className="clicavel" onClick={() => setAberto(p)}>
                   <td className="mono">{p.numero}</td><td>{p.tipo === 'DEV' ? 'Devolução' : 'Assistência'}</td><td>{p.cliente}</td>
                   <td>{fmtData(p.criado_em)}</td><td>{p.criado_por_nome}</td><td><Badge s={p.status} />{aguardandoIds(p) && <div><span className="badge b-warn" style={{ marginTop: 3 }}>IDs na chegada</span></div>}</td>
-                  <td><span className={'badge ' + (p.nf_situacao === 'Com NF' ? 'b-ok' : p.nf_situacao === 'Sem NF' ? 'b-neutro' : 'b-warn')}>{textoNf(p)}</span></td>
                   <td className="num">{textoEsperada(p)}</td><td className="num">{p.qtd_recebida}</td><td><DiasParado pedido={p} limite={lim} /></td>
                 </tr>
               ))}

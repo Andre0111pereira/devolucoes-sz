@@ -38,18 +38,13 @@ export async function pedidosAbertosComSerial(seriais) {
   return ativas.map((p) => ({ serial: p.serial, numero: pedidos.find((x) => x.id === p.pedido_id)?.numero }))
 }
 
-// Normaliza os dados do atendimento (vazio vira null; nº da NF só quando "Com NF").
+// Normaliza os dados do atendimento (vazio vira null).
 function limparAtendimento(v = {}) {
   const out = {}
   for (const k of Object.keys(CAMPOS_ATENDIMENTO)) {
     if (!(k in v)) continue
     const t = typeof v[k] === 'string' ? v[k].trim() : v[k]
     out[k] = t === '' || t === undefined ? null : t
-  }
-  if ('nf_situacao' in out) {
-    out.nf_situacao = out.nf_situacao || 'NF pendente'
-    if (out.nf_situacao !== 'Com NF') out.nf_numero = null
-    else if (!out.nf_numero) throw new Error('Informe o número da NF ou escolha "Sem NF" / "NF pendente".')
   }
   return out
 }
@@ -90,7 +85,7 @@ export async function criarPedido(user, { tipo, cliente, retornavel, observacao,
   return pedido
 }
 
-// Atualiza contato, envio, rastreio, NF etc. depois da abertura.
+// Atualiza contato, envio, rastreio etc. depois da abertura.
 export async function atualizarAtendimento(user, pedidoId, valores) {
   const [pedido] = await db.list('pedidos', { id: pedidoId })
   const novo = limparAtendimento(valores)
@@ -490,7 +485,7 @@ export async function desfazerAnalise(user, peca) {
 
 // Versão do layout do laudo. Ao mudar o layout, aumente este número: os laudos guardados
 // em formato antigo são refeitos automaticamente quando alguém abre.
-export const FORMATO_LAUDO = 6
+export const FORMATO_LAUDO = 7
 
 // Monta o PDF. O laudo guardado (que pode ir ao cliente) é a versão sem destinação;
 // a versão interna, com destinação e depósito, é gerada na hora quando alguém pede.

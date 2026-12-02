@@ -14,7 +14,6 @@ export default function AbrirPedido({ irPara }) {
   const [reportados, setReportados] = useState({})
   const [atendimento, setAtendimento] = useState(atendimentoVazio)
   const [anexos, setAnexos] = useState([])
-  const [lembrarSemNf, setLembrarSemNf] = useState(false)
   const [idsNaChegada, setIdsNaChegada] = useState(false)
   const [qtdEstimada, setQtdEstimada] = useState('')
   const [lembrarSemIds, setLembrarSemIds] = useState(false)
@@ -30,20 +29,9 @@ export default function AbrirPedido({ irPara }) {
 
   useEffect(() => { const t = setInterval(() => setAgora(new Date()), 30000); return () => clearInterval(t) }, [])
 
-  // Cliente marcado como "não envia NF" (Configurações): já seleciona Sem NF.
   const clienteCad = dados.clientes.find((c) => c.nome.toLowerCase() === cliente.trim().toLowerCase())
-  useEffect(() => { setLembrarSemNf(!!clienteCad?.sem_nf) }, [clienteCad?.id, clienteCad?.sem_nf])
   // Cliente marcado como "não informa os IDs": já marca a identificação na chegada.
   useEffect(() => { setLembrarSemIds(!!clienteCad?.sem_ids); if (clienteCad?.sem_ids) setIdsNaChegada(true) }, [clienteCad?.id, clienteCad?.sem_ids])
-  const semNfAuto = useRef(false)
-  useEffect(() => {
-    if (clienteCad?.sem_nf) {
-      setAtendimento((a) => (a.nf_situacao === 'NF pendente' ? ((semNfAuto.current = true), { ...a, nf_situacao: 'Sem NF', nf_numero: '' }) : a))
-    } else if (semNfAuto.current) {
-      semNfAuto.current = false
-      setAtendimento((a) => (a.nf_situacao === 'Sem NF' ? { ...a, nf_situacao: 'NF pendente' } : a))
-    }
-  }, [clienteCad?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const { ids, duplicados } = useMemo(() => parseIds(texto), [texto])
   const itens = ids.map((s) => {
@@ -71,10 +59,10 @@ export default function AbrirPedido({ irPara }) {
     if (!cliente.trim()) return setErro('Informe o cliente.')
     setSalvando(true)
     try {
-      const p = await criarPedido(user, { tipo, cliente, retornavel, observacao: obs, problemaReportado: problema, atendimento, anexos, clienteSemNf: cliente.trim() ? lembrarSemNf : undefined,
+      const p = await criarPedido(user, { tipo, cliente, retornavel, observacao: obs, problemaReportado: problema, atendimento, anexos,
         idsNaChegada, qtdEstimada, clienteSemIds: cliente.trim() && idsNaChegada ? lembrarSemIds : (clienteCad?.sem_ids && !idsNaChegada ? false : undefined), itens })
       setCriado(p)
-      setTexto(''); setObs(''); setManuais({}); setCliente(''); setProblema(''); setReportados({}); setAtendimento(atendimentoVazio()); setAnexos([]); setLembrarSemNf(false); setIdsNaChegada(false); setQtdEstimada(''); setLembrarSemIds(false)
+      setTexto(''); setObs(''); setManuais({}); setCliente(''); setProblema(''); setReportados({}); setAtendimento(atendimentoVazio()); setAnexos([]); setIdsNaChegada(false); setQtdEstimada(''); setLembrarSemIds(false)
       recarregar()
     } catch (e) { setErro(e.message) }
     setSalvando(false)
@@ -151,8 +139,7 @@ export default function AbrirPedido({ irPara }) {
           </label>
           <div style={{ borderTop: '1px solid var(--line)', paddingTop: 12 }}>
             <h3 style={{ fontSize: 16, marginBottom: 10 }}>Dados do atendimento</h3>
-            <CamposAtendimento valor={atendimento} onChange={setAtendimento} clienteSemNf={!!clienteCad?.sem_nf}
-              nomeCliente={cliente.trim()} lembrarSemNf={lembrarSemNf} onLembrarSemNf={setLembrarSemNf} />
+            <CamposAtendimento valor={atendimento} onChange={setAtendimento} />
           </div>
           <EscolherAnexos arquivos={anexos} onChange={setAnexos} />
           <label className="campo">Observação interna (opcional)

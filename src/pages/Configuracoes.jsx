@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { useApp } from '../contexto.jsx'
 import { backend } from '../lib/backend.js'
-import { auditar, importarSaidas, listar, salvarClienteSemNf, salvarConfig, salvarGarantiaCliente } from '../lib/api.js'
+import { auditar, importarSaidas, listar, salvarConfig, salvarGarantiaCliente } from '../lib/api.js'
 import { baixarCsv, fmtDataHora } from '../lib/regras.js'
 import { avisar, confirmar, guardar } from '../lib/dialogos.js'
 
@@ -62,16 +62,14 @@ export default function Configuracoes() {
         </div>
 
         <div className="card">
-          <h2>Clientes: garantia e NF <small>· vazio = padrão ({dados.cfg.garantia_padrao_dias} dias)</small></h2>
+          <h2>Clientes: garantia e IDs <small>· vazio = padrão ({dados.cfg.garantia_padrao_dias} dias)</small></h2>
           <div className="tabela-rolagem" style={{ maxHeight: 320, marginTop: 10 }}>
             <table>
-              <thead><tr><th>Cliente</th><th style={{ width: 140 }}>Dias de garantia</th><th style={{ width: 110 }}>Não envia NF</th><th style={{ width: 120 }}>Não informa IDs</th></tr></thead>
+              <thead><tr><th>Cliente</th><th style={{ width: 140 }}>Dias de garantia</th><th style={{ width: 120 }}>Não informa IDs</th></tr></thead>
               <tbody>{dados.clientes.slice().sort((a, b) => a.nome.localeCompare(b.nome)).map((c) => (
                 <tr key={c.id}><td>{c.nome}</td><td>
                   <input type="number" min="1" defaultValue={c.garantia_dias ?? ''} placeholder="padrão"
                     onBlur={async (e) => { const v = e.target.value; if (String(v) !== String(c.garantia_dias ?? '')) { await salvarGarantiaCliente(user, c, v); recarregar() } }} />
-                </td><td style={{ textAlign: 'center' }}>
-                  <input type="checkbox" checked={!!c.sem_nf} title="Ao abrir pedido deste cliente, já marca Sem NF" onChange={async (e) => { await salvarClienteSemNf(user, c, e.target.checked); recarregar() }} />
                 </td><td style={{ textAlign: 'center' }}>
                   <input type="checkbox" checked={!!c.sem_ids} title="Ao abrir pedido deste cliente, já marca que os IDs serão identificados na chegada"
                     onChange={async (e) => { await backend.update('clientes', c.id, { sem_ids: e.target.checked }); await auditar(user, `${c.nome}: ${e.target.checked ? 'marcado' : 'desmarcado'} "não informa os IDs"`, 'cliente', c.id); recarregar() }} />

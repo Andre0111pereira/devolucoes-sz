@@ -142,23 +142,17 @@ export const blobParaDataUrl = (blob) =>
 // ---- Dados do atendimento (abertura do pedido) ----
 export const FORMAS_ENVIO = ['Coleta', 'Correios', 'Transportadora', 'Motoboy', 'Motorista', 'Cliente entrega', 'Outro']
 export const STATUS_LOTE_SC = ['Recebendo', 'Aguardando Suporte', 'Convertido em pedido', 'Encerrado', 'Cancelado']
-export const NF_SITUACOES = ['NF pendente', 'Com NF', 'Sem NF']
 export const CAMPOS_ATENDIMENTO = {
   contato_nome: 'Contato (quem ligou)',
   contato_telefone: 'Telefone',
   contato_email: 'E-mail',
-  chamado: 'Nº do chamado',
   envio_forma: 'Forma de envio',
   envio_rastreio: 'Código de rastreio',
-  nf_situacao: 'Situação da NF',
-  nf_numero: 'Nº da NF de retorno',
   local_instalacao: 'Onde estava instalado',
   parou_em: 'Parou de funcionar em',
 }
-export const atendimentoVazio = () => ({ ...Object.fromEntries(Object.keys(CAMPOS_ATENDIMENTO).map((k) => [k, ''])), nf_situacao: 'NF pendente' })
+export const atendimentoVazio = () => Object.fromEntries(Object.keys(CAMPOS_ATENDIMENTO).map((k) => [k, '']))
 
-// Texto curto da NF para painéis: "NF 12345", "Sem NF" ou "NF pendente".
-export const textoNf = (p) => (p.nf_situacao === 'Com NF' ? `NF ${p.nf_numero || '?'}` : p.nf_situacao || 'NF pendente')
 
 // Quantidade esperada para exibir: em pedidos sem IDs, mostra a estimativa até concluir o recebimento.
 export const aguardandoIds = (p) => !!p.ids_na_chegada && !p.recebimento_fechado

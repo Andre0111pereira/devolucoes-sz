@@ -88,8 +88,6 @@ export async function gerarLaudoPdf({ pedido, pecas, ruins, fotos, analista, int
     ['Data de abertura', fmtDataHora(pedido.criado_em)], ['Data de recebimento', fmtDataHora(pedido.recebido_em)],
     ['Data da análise', fmtData(dataAnalise)], ['Analista responsável', analista || '—'],
   ]
-  if (pedido.chamado) campos.push(['Nº do chamado', pedido.chamado])
-  if (pedido.nf_situacao) campos.push(['NF de retorno', pedido.nf_situacao === 'Com NF' ? pedido.nf_numero : pedido.nf_situacao])
   campos.forEach(([k, v], i) => {
     const x = i % 2 === 0 ? M : W / 2 + 2
     const yy = y + Math.floor(i / 2) * 10

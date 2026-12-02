@@ -1,7 +1,7 @@
 import React, { useState } from 'react'
 import { useApp } from '../contexto.jsx'
 import { Badge, DetalhePedido, DiasParado } from '../componentes.jsx'
-import { STATUS, aguardandoIds, fmtDataHora, textoEsperada, textoNf, totaisPorModelo } from '../lib/regras.js'
+import { STATUS, aguardandoIds, fmtDataHora, textoEsperada, totaisPorModelo } from '../lib/regras.js'
 
 // Pedidos lançados pelo Suporte, vistos pelo Laboratório: o que vai chegar,
 // o que o cliente relatou, como está vindo e os anexos (fotos e vídeos).
@@ -62,7 +62,7 @@ export default function PedidosLab() {
         </div>
         <div className="tabela-rolagem">
           <table>
-            <thead><tr><th>Pedido</th><th>Tipo</th><th>Cliente</th><th>Lançado em</th><th>Problema reportado</th><th>Peças</th><th>Envio</th><th>NF</th><th>Anexos</th><th>Status</th><th>Parado</th></tr></thead>
+            <thead><tr><th>Pedido</th><th>Tipo</th><th>Cliente</th><th>Lançado em</th><th>Problema reportado</th><th>Peças</th><th>Envio</th><th>Anexos</th><th>Status</th><th>Parado</th></tr></thead>
             <tbody>
               {lista.map((p) => {
                 const ps = pecasDe[p.id] || []
@@ -82,7 +82,6 @@ export default function PedidosLab() {
                         : <div className="muted" style={{ fontSize: 12 }}>{totaisPorModelo(ps).map(([m, n]) => `${n} ${m}`).join(' · ')}</div>}
                     </td>
                     <td>{p.envio_forma || <span className="muted">—</span>}{p.envio_rastreio && <div className="mono" style={{ fontSize: 12 }}>{p.envio_rastreio}</div>}</td>
-                    <td><span className={'badge ' + (p.nf_situacao === 'Com NF' ? 'b-ok' : p.nf_situacao === 'Sem NF' ? 'b-neutro' : 'b-warn')}>{textoNf(p)}</span></td>
                     <td>{anexos.length ? <span className="badge b-info">{videos ? `🎬 ${videos}` : ''}{videos && anexos.length > videos ? ' · ' : ''}{anexos.length > videos ? `📎 ${anexos.length - videos}` : ''}</span> : <span className="muted">—</span>}</td>
                     <td><Badge s={p.status} /></td>
                     <td><DiasParado pedido={p} limite={lim} /></td>

@@ -54,7 +54,7 @@ function GerarPedido({ lote, pecas, onFeito }) {
   const [retornavel, setRetornavel] = useState(true)
   const [problema, setProblema] = useState(lote.observacao || '')
   const clienteCad = dados.clientes.find((c) => c.nome.toLowerCase() === cliente.trim().toLowerCase())
-  const [atendimento, setAtendimento] = useState(() => ({ ...atendimentoVazio(), envio_forma: lote.recebimento_via || '', nf_situacao: clienteCad?.sem_nf ? 'Sem NF' : 'NF pendente' }))
+  const [atendimento, setAtendimento] = useState(() => ({ ...atendimentoVazio(), envio_forma: lote.recebimento_via || '' }))
   const [erro, setErro] = useState('')
   const [salvando, setSalvando] = useState(false)
   return (
@@ -82,7 +82,7 @@ function GerarPedido({ lote, pecas, onFeito }) {
         <label className="campo">Problema reportado / motivo da devolução
           <input type="text" value={problema} onChange={(e) => setProblema(e.target.value)} />
         </label>
-        <CamposAtendimento valor={atendimento} onChange={setAtendimento} clienteSemNf={!!clienteCad?.sem_nf} />
+        <CamposAtendimento valor={atendimento} onChange={setAtendimento} />
         {erro && <div className="alerta bad">{erro}</div>}
         <div><button className="btn laranja" disabled={salvando} onClick={async () => {
           setSalvando(true); setErro('')

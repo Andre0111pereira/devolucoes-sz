@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { useApp } from './contexto.jsx'
-import { urlArquivo, listar, adicionarAnexos, atualizarAtendimento, salvarClienteSemNf, desfazerAnalise, gerarLaudo, laudoAtualizado, laudoInterno, reabrirAnalise, removerAnexo } from './lib/api.js'
-import { aguardandoIds, atendimentoVazio, diasParado, fmtData, fmtDataHora, textoEsperada, textoNf, totaisPorModelo } from './lib/regras.js'
+import { urlArquivo, listar, adicionarAnexos, atualizarAtendimento, desfazerAnalise, gerarLaudo, laudoAtualizado, laudoInterno, reabrirAnalise, removerAnexo } from './lib/api.js'
+import { aguardandoIds, atendimentoVazio, diasParado, fmtData, fmtDataHora, textoEsperada, totaisPorModelo } from './lib/regras.js'
 import { CamposAtendimento, EscolherAnexos } from './atendimento.jsx'
 import { backend } from './lib/backend.js'
 import { avisar, baixarArquivo, confirmar } from './lib/dialogos.js'
@@ -193,8 +193,6 @@ export function ListaAnexos({ pedido }) {
 
 function DadosAtendimento({ pedido }) {
   const { user, dados, recarregar } = useApp()
-  const clienteCad = dados.clientes.find((c) => c.nome === pedido.cliente)
-  const [lembrarSemNf, setLembrarSemNf] = useState(false)
   const [editando, setEditando] = useState(false)
   const [valor, setValor] = useState(null)
   const [novos, setNovos] = useState([])
@@ -203,16 +201,14 @@ function DadosAtendimento({ pedido }) {
   const abrir = () => {
     const v = atendimentoVazio()
     for (const k of Object.keys(v)) if (pedido[k] != null) v[k] = pedido[k]
-    setValor(v); setNovos([]); setErro(''); setLembrarSemNf(!!clienteCad?.sem_nf); setEditando(true)
+    setValor(v); setNovos([]); setErro(''); setEditando(true)
   }
   const linha = (rot, val) => (val ? <div><span className="muted">{rot}:</span> {val}</div> : null)
-  const nfCls = pedido.nf_situacao === 'Com NF' ? 'b-ok' : pedido.nf_situacao === 'Sem NF' ? 'b-neutro' : 'b-warn'
   const anexos = pedido.anexos || []
   return (
     <div className="card" style={{ padding: '12px 14px', marginBottom: 12, background: '#fafbfd' }}>
       <div className="linha-titulo" style={{ marginBottom: 6 }}>
         <b>Dados do atendimento</b>
-        <span className={'badge ' + nfCls}>{textoNf(pedido)}</span>
         {pedido.envio_forma && <span className="badge b-info">{pedido.envio_forma}{pedido.envio_rastreio ? ` · ${pedido.envio_rastreio}` : ''}</span>}
         <div className="dir"><button className="btn peq" onClick={abrir}>✏️ Editar dados / anexar</button></div>
       </div>
@@ -220,7 +216,6 @@ function DadosAtendimento({ pedido }) {
         {linha('Contato', pedido.contato_nome)}
         {linha('Telefone', pedido.contato_telefone)}
         {linha('E-mail', pedido.contato_email)}
-        {linha('Chamado', pedido.chamado)}
         {linha('Rastreio', !pedido.envio_forma && pedido.envio_rastreio)}
         {linha('Instalado em', pedido.local_instalacao)}
         {linha('Parou em', pedido.parou_em && fmtData(pedido.parou_em))}
@@ -229,8 +224,7 @@ function DadosAtendimento({ pedido }) {
         onRemover={async () => { if (await confirmar(`Remover o anexo "${a.nome}"?`)) { await removerAnexo(user, pedido.id, a.path); recarregar() } }} />)}</div>}
       {editando && (
         <Modal titulo={`Dados do atendimento · ${pedido.numero}`} onClose={() => setEditando(false)}>
-          <CamposAtendimento valor={valor} onChange={setValor} nomeCliente={pedido.cliente}
-            lembrarSemNf={lembrarSemNf} onLembrarSemNf={clienteCad ? setLembrarSemNf : undefined} />
+          <CamposAtendimento valor={valor} onChange={setValor} />
           <div style={{ marginTop: 12 }}><EscolherAnexos arquivos={novos} onChange={setNovos} /></div>
           {erro && <div className="alerta bad" style={{ marginTop: 10 }}>{erro}</div>}
           <div style={{ marginTop: 14 }}>
@@ -238,7 +232,6 @@ function DadosAtendimento({ pedido }) {
               setSalvando(true); setErro('')
               try {
                 await atualizarAtendimento(user, pedido.id, valor)
-                if (clienteCad && !!clienteCad.sem_nf !== lembrarSemNf) await salvarClienteSemNf(user, clienteCad, lembrarSemNf)
                 if (novos.length) await adicionarAnexos(user, pedido.id, novos)
                 recarregar(); setEditando(false)
               } catch (e) { setErro(e.message) }

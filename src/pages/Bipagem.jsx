@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { useApp } from '../contexto.jsx'
 import { Badge } from '../componentes.jsx'
 import { biparPeca, cancelarLoteSc, removerPecaBipada, concluirLoteSc, concluirRecebimento, definirModelo, definirModeloLote, incluirListaNoLoteSc, incluirNoLoteSc, incluirNoPedidoSemIds, registrarSemConhecimento } from '../lib/api.js'
-import { MODELOS, NAO_IDENTIFICADO, aguardandoIds, fmtData, fmtDataHora, parseIds, separarLeitura, textoEsperada, textoNf, totaisPorModelo } from '../lib/regras.js'
+import { MODELOS, NAO_IDENTIFICADO, aguardandoIds, fmtData, fmtDataHora, parseIds, separarLeitura, textoEsperada, totaisPorModelo } from '../lib/regras.js'
 import { NovoLoteSc } from './LotesSc.jsx'
 import { avisar, confirmar, guardar } from '../lib/dialogos.js'
 
@@ -335,9 +335,7 @@ export default function Bipagem({ irPara }) {
             <div style={{ fontSize: 17, fontWeight: 600 }}>{foco.cliente}</div>
             <div className="muted">Aberto em {fmtDataHora(foco.criado_em)} por {foco.criado_por_nome}</div>
             <div className="chips" style={{ marginTop: 8 }}>
-              <span className={'badge ' + (foco.nf_situacao === 'Com NF' ? 'b-ok' : foco.nf_situacao === 'Sem NF' ? 'b-neutro' : 'b-warn')}>{textoNf(foco)}</span>
               {foco.envio_forma && <span className="badge b-info">{foco.envio_forma}{foco.envio_rastreio ? ` · ${foco.envio_rastreio}` : ''}</span>}
-              {foco.chamado && <span className="badge b-neutro">Chamado {foco.chamado}</span>}
             </div>
             <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, margin: '16px 0 8px' }}>
               <span className="contador">{foco.qtd_recebida}</span>
