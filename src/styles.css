@@ -159,3 +159,68 @@ input:focus, select:focus, textarea:focus { outline: 2px solid rgba(242,107,33,.
 .vazio { padding: 26px; text-align: center; color: var(--muted); }
 @media (max-width: 1300px) { .tv-colunas { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 800px) { .tv-colunas { grid-template-columns: 1fr; } .barra { grid-template-columns: 110px 1fr 44px; } }
+
+/* ================= Painel TV (v2) ================= */
+.tv2 { --fundo: #0b1430; --cartao: #15224a; --linha: #24356a; --txt: #eef2fc; --apagado: #9fb0d8;
+  background: radial-gradient(1200px 600px at 10% -10%, #182a5e 0%, var(--fundo) 60%); color: var(--txt);
+  height: 100vh; display: flex; flex-direction: column; gap: 14px; padding: 18px 22px 14px; overflow: hidden; font-size: 16px; }
+.tv2.ocioso, .tv2.ocioso * { cursor: none !important; }
+.tv2-topo { display: flex; align-items: center; gap: 18px; }
+.tv2-topo img { height: 52px; background: #fff; border-radius: 10px; padding: 4px 8px; }
+.tv2-titulo h1 { font-size: 28px; line-height: 1.1; }
+.tv2-vivo { color: var(--apagado); font-size: 14px; margin-top: 4px; display: flex; align-items: center; gap: 6px; }
+.tv2-vivo .dot { animation: tv2-pulso 2s infinite; }
+.tv2-relogio { margin-left: auto; text-align: right; line-height: 1.05; }
+.tv2-relogio b { font-family: 'Outfit'; font-size: 46px; display: block; }
+.tv2-relogio span { color: var(--apagado); font-size: 15px; text-transform: capitalize; }
+
+.tv2-kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
+.tv2-kpi { background: var(--cartao); border-radius: 14px; padding: 12px 14px; border-top: 4px solid var(--cor); display: flex; flex-direction: column; min-width: 0; }
+.tv2-kpi .rot { color: var(--apagado); font-size: 14px; text-transform: uppercase; letter-spacing: .04em; }
+.tv2-kpi b { font-family: 'Outfit'; font-size: 44px; line-height: 1.05; color: var(--txt); }
+.tv2-kpi .det { color: var(--apagado); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tv2-kpi.alerta { background: #3a1a2a; animation: tv2-alerta 2.4s ease-in-out infinite; }
+.tv2-kpi.alerta b { color: #ff8a8a; }
+
+.tv2-colunas { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+.tv2-col { background: rgba(255,255,255,.03); border: 1px solid var(--linha); border-radius: 14px; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.tv2-col-topo { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px 2px; font-weight: 700; font-size: 18px; border-top: 5px solid var(--cor); }
+.tv2-col-n { font-family: 'Outfit'; font-size: 26px; color: var(--cor); }
+.tv2-col-sub { color: var(--apagado); font-size: 13px; padding: 0 12px 8px; }
+.tv2-lista { flex: 1; min-height: 0; overflow: hidden; padding: 0 10px 10px; display: flex; flex-direction: column; gap: 10px; }
+.tv2-vazio { color: #4f6091; text-align: center; padding: 20px; font-size: 24px; }
+
+.tv2-card { background: var(--cartao); border-radius: 12px; padding: 11px 12px 10px; border-left: 6px solid var(--cor); flex-shrink: 0; }
+.tv2-card.atrasado { border-left-color: #ff5d5d; background: linear-gradient(90deg, #3a1a2a, var(--cartao) 70%); }
+.tv2-card-topo { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.tv2-num { font-family: 'Outfit'; font-size: 21px; font-weight: 700; letter-spacing: .01em; }
+.tv2-tipo { font-size: 12px; padding: 2px 8px; border-radius: 99px; font-weight: 700; white-space: nowrap; }
+.tv2-tipo.DEV { background: #23385f; color: #9cc3ff; }
+.tv2-tipo.AST { background: #3b2a5c; color: #cdb6ff; }
+.tv2-cliente { font-size: 16px; margin: 3px 0 8px; color: #dfe6f8; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.tv2-barra { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--apagado); }
+.tv2-barra b { color: var(--txt); font-family: 'Outfit'; font-size: 17px; }
+.tv2-barra-trilho { flex: 1; height: 8px; background: #0e1838; border-radius: 99px; overflow: hidden; }
+.tv2-barra-trilho > div { height: 100%; background: var(--cor); border-radius: 99px; }
+.tv2-resultado { font-size: 14px; color: var(--apagado); }
+.tv2-resultado .ok { color: #7ee2a6; } .tv2-resultado .bad { color: #ff9a9a; }
+.tv2-rodape { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.tv2-dias { font-size: 13px; font-weight: 700; padding: 2px 9px; border-radius: 99px; }
+.tv2-dias.ok { background: #1d3b33; color: #7ee2a6; }
+.tv2-dias.warn { background: #43361a; color: #ffd27a; }
+.tv2-dias.bad { background: #4a1f2a; color: #ff9a9a; animation: tv2-pulso 1.6s infinite; }
+.tv2-flag { font-size: 12px; padding: 2px 8px; border-radius: 99px; background: #233056; color: #c8d4f2; }
+
+.tv2-avisos { display: flex; align-items: center; gap: 12px; background: #2a1d10; border: 1px solid #6b4a1c; border-radius: 12px; padding: 8px 12px; overflow: hidden; }
+.tv2-avisos-rot { background: #ff9f43; color: #2a1d10; font-weight: 800; padding: 3px 10px; border-radius: 8px; text-transform: uppercase; font-size: 13px; flex-shrink: 0; }
+.tv2-avisos-trilho { overflow: hidden; flex: 1; }
+.tv2-avisos-texto { display: inline-flex; gap: 48px; white-space: nowrap; animation: tv2-letreiro linear infinite; font-size: 17px; color: #ffe2bd; }
+.tv2-botoes { position: fixed; right: 14px; bottom: 12px; display: flex; gap: 8px; transition: opacity .3s; }
+.tv2.ocioso .tv2-botoes { opacity: 0; pointer-events: none; }
+
+@keyframes tv2-pulso { 50% { opacity: .55; } }
+@keyframes tv2-alerta { 50% { box-shadow: 0 0 0 3px rgba(255,93,93,.35); } }
+@keyframes tv2-letreiro { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+@media (prefers-reduced-motion: reduce) { .tv2 *, .tv2 { animation: none !important; } }
+@media (max-width: 1300px) { .tv2-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } .tv2-colunas { grid-template-columns: repeat(3, minmax(0, 1fr)); } .tv2 { height: auto; min-height: 100vh; overflow: auto; } }
+@media (max-width: 760px) { .tv2-kpis, .tv2-colunas { grid-template-columns: 1fr 1fr; } .tv2-titulo h1 { font-size: 20px; } }
