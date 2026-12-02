@@ -91,6 +91,7 @@ export default function PainelSuporte({ irPara }) {
   const [tratar, setTratar] = useState(null)
   const [filtro, setFiltro] = useState('abertos')
   const [busca, setBusca] = useState('')
+  const [kpi, setKpi] = useState(null) // qual indicador foi clicado (abre a lista dele)
   const lim = dados.cfg.dias_alerta_parado
 
   const lotesAguardando = dados.lotesSc.filter((l) => l.status === 'Aguardando Suporte')
@@ -99,6 +100,10 @@ export default function PainelSuporte({ irPara }) {
   const parados = dados.pedidos.filter((p) => p.status === 'Pendente de chegada' && diasParado(p) > lim)
   const concluidos = dados.pedidos.filter((p) => p.status === 'Análise concluída').sort((a, b) => String(b.concluido_em).localeCompare(String(a.concluido_em)))
   const abertos = dados.pedidos.filter((p) => p.status !== 'Finalizado')
+  const aguardandoChegada = dados.pedidos.filter((p) => p.status === 'Pendente de chegada')
+  const cartao = (chave) => ({ role: 'button', tabIndex: 0, title: 'Clique para ver a lista',
+    onClick: () => setKpi(chave), onKeyDown: (e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), setKpi(chave)) })
+  const abrirPedido = (p) => { setKpi(null); setAberto(p) }
 
   const b = busca.trim().toLowerCase()
   const lista = dados.pedidos.filter((p) =>
@@ -109,13 +114,13 @@ export default function PainelSuporte({ irPara }) {
   return (
     <>
       <div className="grid g4" style={{ marginBottom: 16 }}>
-        <div className="kpi destaque"><div className="rot">Pedidos em aberto</div><div className="val">{abertos.length}</div>
+        <div className="kpi destaque clicavel" {...cartao('abertos')}><div className="rot">Pedidos em aberto</div><div className="val">{abertos.length}</div>
           <div className="det">{abertos.reduce((s, p) => s + p.qtd_esperada - p.qtd_recebida, 0)} peças ainda não chegaram</div></div>
-        <div className="kpi"><div className="rot">Aguardando chegada</div><div className="val">{dados.pedidos.filter((p) => p.status === 'Pendente de chegada').length}</div>
+        <div className="kpi clicavel" {...cartao('chegada')}><div className="rot">Aguardando chegada</div><div className="val">{aguardandoChegada.length}</div>
           <div className="det">{parados.length} parado(s) há mais de {lim} dias</div></div>
-        <div className="kpi"><div className="rot">Aguardando sua tratativa</div><div className="val" style={{ color: concluidos.length ? 'var(--warn)' : undefined }}>{concluidos.length}</div>
+        <div className="kpi clicavel" {...cartao('tratativa')}><div className="rot">Aguardando sua tratativa</div><div className="val" style={{ color: concluidos.length ? 'var(--warn)' : undefined }}>{concluidos.length}</div>
           <div className="det">com laudo anexado</div></div>
-        <div className="kpi"><div className="rot">Sem conhecimento</div><div className="val" style={{ color: scAbertos.length + lotesAguardando.length ? 'var(--bad)' : undefined }}>{scAbertos.length + lotesAguardando.length}</div>
+        <div className="kpi clicavel" {...cartao('sc')}><div className="rot">Sem conhecimento</div><div className="val" style={{ color: scAbertos.length + lotesAguardando.length ? 'var(--bad)' : undefined }}>{scAbertos.length + lotesAguardando.length}</div>
           <div className="det">{scAbertos.length} peça(s) avulsa(s) · {lotesAguardando.length} recebimento(s) sem pedido</div></div>
       </div>
 
@@ -220,6 +225,58 @@ export default function PainelSuporte({ irPara }) {
           {!lista.length && <div className="vazio">Nenhum pedido encontrado.</div>}
         </div>
       </div>
+      {kpi && (
+        <Modal titulo={{ abertos: `Pedidos em aberto (${abertos.length})`, chegada: `Aguardando chegada (${aguardandoChegada.length})`,
+          tratativa: `Aguardando sua tratativa (${concluidos.length})`, sc: `Sem conhecimento (${scAbertos.length + lotesAguardando.length})` }[kpi]}
+          onClose={() => setKpi(null)} largura={900}>
+          {kpi === 'sc' ? (
+            !scAbertos.length && !lotesAguardando.length ? <div className="vazio">Nada sem conhecimento no momento.</div> : (
+              <div className="tabela-rolagem" style={{ maxHeight: '60vh' }}>
+                <table>
+                  <thead><tr><th>Tipo</th><th>Identificação</th><th>Detalhes</th><th>Quando</th><th></th></tr></thead>
+                  <tbody>
+                    {lotesAguardando.map((l) => (
+                      <tr key={l.id} className="clicavel" onClick={() => { setKpi(null); setLoteAberto(l) }}>
+                        <td>Recebimento sem pedido</td><td className="mono">{l.numero}</td>
+                        <td>{l.cliente || <span className="muted">cliente não identificado</span>} · {pecasDoLote(l).length} peça(s)</td>
+                        <td>{fmtData(l.data_chegada)}</td><td><button className="btn peq">Definir destino</button></td>
+                      </tr>
+                    ))}
+                    {scAbertos.map((x) => (
+                      <tr key={x.id} className="clicavel" onClick={() => { setKpi(null); setSc(x) }}>
+                        <td>Peça avulsa</td><td className="mono">{x.serial}</td><td>{x.modelo}</td>
+                        <td>{fmtDataHora(x.bipado_em)}</td><td><button className="btn peq">Resolver</button></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )
+          ) : (() => {
+            const itens = kpi === 'abertos' ? abertos : kpi === 'chegada' ? aguardandoChegada : concluidos
+            if (!itens.length) return <div className="vazio">Nenhum pedido nesta situação.</div>
+            return (
+              <div className="tabela-rolagem" style={{ maxHeight: '60vh' }}>
+                <table>
+                  <thead><tr><th>Pedido</th><th>Tipo</th><th>Cliente</th><th>Status</th><th className="num">Esperada</th><th className="num">Recebida</th><th>Parado</th><th></th></tr></thead>
+                  <tbody>
+                    {itens.map((p) => (
+                      <tr key={p.id} className="clicavel" onClick={() => abrirPedido(p)}>
+                        <td className="mono" style={{ whiteSpace: 'nowrap' }}>{p.numero}</td><td>{p.tipo === 'DEV' ? 'Devolução' : 'Assistência'}</td><td>{p.cliente}</td>
+                        <td><Badge s={p.status} /></td><td className="num">{textoEsperada(p)}</td><td className="num">{p.qtd_recebida}</td>
+                        <td><DiasParado pedido={p} limite={lim} /></td>
+                        <td>{p.status === 'Análise concluída'
+                          ? <button className="btn peq primario" onClick={(e) => { e.stopPropagation(); setKpi(null); setTratar(p) }}>Registrar tratativa</button>
+                          : <button className="btn peq">Abrir</button>}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )
+          })()}
+        </Modal>
+      )}
       {aberto && <DetalhePedido pedido={aberto} onClose={() => setAberto(null)} />}
       {sc && <ResolverSC reg={sc} onClose={() => setSc(null)} />}
       {tratar && <Tratativa pedido={tratar} onClose={() => setTratar(null)} />}
