@@ -521,20 +521,20 @@ export async function voltarParaTratativa(user, pedidoId) {
 
 // Versão do layout do laudo. Ao mudar o layout, aumente este número: os laudos guardados
 // em formato antigo são refeitos automaticamente quando alguém abre.
-export const FORMATO_LAUDO = 8
+export const FORMATO_LAUDO = 10
 
 // Monta o PDF. O laudo guardado (que pode ir ao cliente) é a versão sem destinação;
 // a versão interna, com destinação e depósito, é gerada na hora quando alguém pede.
 async function montarLaudo(pedidoId, analista, interno) {
   const [pedido] = await db.list('pedidos', { id: pedidoId })
   const pecas = await db.list('pecas', { pedido_id: pedidoId })
-  const ruins = pecas.filter((p) => p.status === 'Ruim').sort((a, b) => a.serial.localeCompare(b.serial))
+  const ruins = pecas.filter((p) => p.status === 'Ruim')
   const fotos = {}
   for (const p of pecas) { const lista = fotosDe(p); if (lista.length) fotos[p.id] = await Promise.all(lista.map((f) => db.url(f))) }
   // Nome que assina o laudo: o definido em Configurações (ex.: a analista responsável); senão, o perfil que concluiu.
   const cfg = await lerConfig()
-  const blob = await gerarLaudoPdf({ pedido, pecas, ruins, fotos, analista: cfg.analista_laudo || analista || pedido.analista_nome, interno })
-  return { pedido, pecas, ruins, blob }
+  const blob = await gerarLaudoPdf({ pedido, pecas, fotos, analista: cfg.analista_laudo || analista || pedido.analista_nome, interno })
+  return { pedido, pecas, ruins, blob, formato: FORMATO_LAUDO }
 }
 
 export async function laudoInterno(pedidoId) {
@@ -542,9 +542,11 @@ export async function laudoInterno(pedidoId) {
 }
 
 export async function concluirAnalise(user, pedidoId) {
-  const { pedido, pecas, ruins, blob } = await montarLaudo(pedidoId, user.nome, false)
+  // grava a data de conclusão antes de gerar, para o laudo sair com a data certa
+  await db.update('pedidos', pedidoId, { concluido_em: agora() })
+  const { pedido, pecas, ruins, blob, formato } = await montarLaudo(pedidoId, user.nome, false)
   const laudo_path = await db.upload(`laudos/${pedido.numero}.pdf`, blob, 'application/pdf')
-  const atualizado = await db.update('pedidos', pedidoId, { status: 'Análise concluída', concluido_em: agora(), analista_nome: user.nome, laudo_path, laudo_formato: FORMATO_LAUDO })
+  const atualizado = await db.update('pedidos', pedidoId, { status: 'Análise concluída', concluido_em: pedido.concluido_em, analista_nome: user.nome, laudo_path, laudo_formato: formato })
   await auditar(user, `Concluiu a análise de ${pedido.numero}`, 'pedido', pedidoId, { boas: pecas.filter((p) => p.status === 'Boa').length, ruins: ruins.length })
   avisarSuporte(`Análise concluída: ${pedido.numero}`,
     `A análise do pedido ${pedido.numero} (${pedido.cliente}) foi concluída por ${user.nome}.\n` +
@@ -555,9 +557,9 @@ export async function concluirAnalise(user, pedidoId) {
 // Gera de novo o laudo de um pedido concluído (ex.: concluído sem laudo ou após correção).
 export async function gerarLaudo(user, pedidoId) {
   const [p0] = await db.list('pedidos', { id: pedidoId })
-  const { pedido, blob } = await montarLaudo(pedidoId, p0.analista_nome || user.nome, false)
+  const { pedido, blob, formato } = await montarLaudo(pedidoId, p0.analista_nome || user.nome, false)
   const laudo_path = await db.upload(`laudos/${pedido.numero}.pdf`, blob, 'application/pdf')
-  await db.update('pedidos', pedidoId, { laudo_path, laudo_formato: FORMATO_LAUDO })
+  await db.update('pedidos', pedidoId, { laudo_path, laudo_formato: formato })
   await auditar(user, `Gerou o laudo de ${pedido.numero}`, 'pedido', pedidoId)
   return blob
 }
