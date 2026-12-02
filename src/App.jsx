@@ -10,6 +10,7 @@ import PainelTV from './pages/PainelTV.jsx'
 import Bipagem from './pages/Bipagem.jsx'
 import Analise from './pages/Analise.jsx'
 import Suntech from './pages/Suntech.jsx'
+import PedidosLab from './pages/PedidosLab.jsx'
 import Indicadores from './pages/Indicadores.jsx'
 import Configuracoes from './pages/Configuracoes.jsx'
 import Dialogos from './Dialogos.jsx'
@@ -19,6 +20,7 @@ const ABAS = [
   { id: 'suporte', nome: 'Painel do Suporte', perfis: ['suporte', 'gestao'], C: PainelSuporte },
   { id: 'bipagem', nome: 'Bipagem e recebimento', perfis: ['laboratorio', 'gestao'], C: Bipagem },
   { id: 'analise', nome: 'Análise e baixa', perfis: ['laboratorio', 'gestao'], C: Analise },
+  { id: 'pedidos', nome: 'Pedidos do Suporte', perfis: ['laboratorio'], C: PedidosLab },
   { id: 'suntech', nome: 'Suntech', perfis: ['laboratorio', 'gestao'], C: Suntech },
   { id: 'tv', nome: 'Painel TV', perfis: ['suporte', 'laboratorio', 'gestao'], C: PainelTV },
   { id: 'indicadores', nome: 'Indicadores', perfis: ['gestao'], C: Indicadores },
