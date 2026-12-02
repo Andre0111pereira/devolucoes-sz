@@ -69,9 +69,9 @@ export default function Indicadores() {
     pedidos: () => baixarCsv(`pedidos_${sufixo}.csv`, f.pedidos.map((p) => ({
       Pedido: p.numero, Tipo: p.tipo === 'DEV' ? 'Devolução' : 'Assistência', Cliente: p.cliente, Retornavel: p.retornavel ? 'Sim' : 'Não',
       Status: p.status, Problema_reportado: p.problema_reportado || '', Esperadas: p.qtd_esperada, Recebidas: p.qtd_recebida, Aberto_em: fmtDataHora(p.criado_em), Aberto_por: p.criado_por_nome,
-      Contato: p.contato_nome || '', Telefone: p.contato_telefone || '', Email: p.contato_email || '',
-      Forma_envio: p.envio_forma || '', Rastreio: p.envio_rastreio || '',
-      Instalado_em: p.local_instalacao || '', IDs_na_chegada: p.ids_na_chegada ? 'Sim' : 'Não', Qtd_estimada: p.qtd_estimada || '', Parou_em: fmtData(p.parou_em) === '—' ? '' : fmtData(p.parou_em), Anexos: (p.anexos || []).length,
+      Contato: p.contato_nome || '', Telefone: p.contato_telefone || '',
+      Forma_envio: p.envio_forma || '',
+      IDs_na_chegada: p.ids_na_chegada ? 'Sim' : 'Não', Qtd_estimada: p.qtd_estimada || '', Parou_em: fmtData(p.parou_em) === '—' ? '' : fmtData(p.parou_em), Anexos: (p.anexos || []).length,
       Recebido_em: fmtDataHora(p.recebido_em), Concluido_em: fmtDataHora(p.concluido_em), Analista: p.analista_nome || '',
     }))),
     pecas: () => baixarCsv(`pecas_${sufixo}.csv`, f.pecas.map((p) => ({

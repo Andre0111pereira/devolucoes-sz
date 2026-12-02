@@ -145,10 +145,7 @@ export const STATUS_LOTE_SC = ['Recebendo', 'Aguardando Suporte', 'Convertido em
 export const CAMPOS_ATENDIMENTO = {
   contato_nome: 'Contato (quem ligou)',
   contato_telefone: 'Telefone',
-  contato_email: 'E-mail',
   envio_forma: 'Forma de envio',
-  envio_rastreio: 'Código de rastreio',
-  local_instalacao: 'Onde estava instalado',
   parou_em: 'Parou de funcionar em',
 }
 export const atendimentoVazio = () => Object.fromEntries(Object.keys(CAMPOS_ATENDIMENTO).map((k) => [k, '']))

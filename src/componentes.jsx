@@ -209,15 +209,12 @@ function DadosAtendimento({ pedido }) {
     <div className="card" style={{ padding: '12px 14px', marginBottom: 12, background: '#fafbfd' }}>
       <div className="linha-titulo" style={{ marginBottom: 6 }}>
         <b>Dados do atendimento</b>
-        {pedido.envio_forma && <span className="badge b-info">{pedido.envio_forma}{pedido.envio_rastreio ? ` · ${pedido.envio_rastreio}` : ''}</span>}
+        {pedido.envio_forma && <span className="badge b-info">{pedido.envio_forma}</span>}
         <div className="dir"><button className="btn peq" onClick={abrir}>✏️ Editar dados / anexar</button></div>
       </div>
       <div className="grid g3" style={{ gap: 4, fontSize: 14 }}>
         {linha('Contato', pedido.contato_nome)}
         {linha('Telefone', pedido.contato_telefone)}
-        {linha('E-mail', pedido.contato_email)}
-        {linha('Rastreio', !pedido.envio_forma && pedido.envio_rastreio)}
-        {linha('Instalado em', pedido.local_instalacao)}
         {linha('Parou em', pedido.parou_em && fmtData(pedido.parou_em))}
       </div>
       {anexos.length > 0 && <div className="chips" style={{ marginTop: 8 }}>{anexos.map((a) => <Anexo key={a.path} anexo={a}

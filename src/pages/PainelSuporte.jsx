@@ -82,8 +82,7 @@ export default function PainelSuporte({ irPara }) {
           {parados.map((p) => (
             <div key={p.id} className="alerta warn">
               <div><b>Pedido parado:</b> <span className="mono">{p.numero}</span> · {p.cliente} aguarda chegada há <b>{diasParado(p)} dias</b> (limite {lim}). Cobrar o cliente.
-                {(p.contato_nome || p.contato_telefone) && <> Contato: <b>{[p.contato_nome, p.contato_telefone].filter(Boolean).join(' · ')}</b>.</>}
-                {p.envio_rastreio ? <> Rastreio: <span className="mono">{p.envio_rastreio}</span>.</> : <> Sem código de rastreio.</>}</div>
+                {(p.contato_nome || p.contato_telefone) && <> Contato: <b>{[p.contato_nome, p.contato_telefone].filter(Boolean).join(' · ')}</b>.</>}</div>
               <div className="acoes"><button className="btn peq" onClick={() => setAberto(p)}>Ver</button></div>
             </div>
           ))}

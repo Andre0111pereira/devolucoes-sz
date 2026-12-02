@@ -81,7 +81,7 @@ export default function PedidosLab() {
                         ? <div><span className="badge b-warn" style={{ marginTop: 3 }}>IDs na chegada</span></div>
                         : <div className="muted" style={{ fontSize: 12 }}>{totaisPorModelo(ps).map(([m, n]) => `${n} ${m}`).join(' · ')}</div>}
                     </td>
-                    <td>{p.envio_forma || <span className="muted">—</span>}{p.envio_rastreio && <div className="mono" style={{ fontSize: 12 }}>{p.envio_rastreio}</div>}</td>
+                    <td>{p.envio_forma || <span className="muted">—</span>}</td>
                     <td>{anexos.length ? <span className="badge b-info">{videos ? `🎬 ${videos}` : ''}{videos && anexos.length > videos ? ' · ' : ''}{anexos.length > videos ? `📎 ${anexos.length - videos}` : ''}</span> : <span className="muted">—</span>}</td>
                     <td><Badge s={p.status} /></td>
                     <td><DiasParado pedido={p} limite={lim} /></td>

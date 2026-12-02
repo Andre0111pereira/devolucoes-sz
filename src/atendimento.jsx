@@ -1,5 +1,5 @@
-// Campos do atendimento: contato, envio/rastreio, local de instalação.
-// Usado na abertura do pedido e na edição posterior (o rastreio costuma chegar depois).
+// Campos do atendimento: contato, forma de envio e quando parou.
+// Usado na abertura do pedido e na edição posterior.
 import React from 'react'
 import { FORMAS_ENVIO } from './lib/regras.js'
 
@@ -10,7 +10,6 @@ export function CamposAtendimento({ valor, onChange }) {
       <div className="form-linha">
         <label className="campo">Contato (quem ligou)<input type="text" value={valor.contato_nome} onChange={set('contato_nome')} placeholder="Nome" /></label>
         <label className="campo">Telefone<input type="text" value={valor.contato_telefone} onChange={set('contato_telefone')} placeholder="(00) 00000-0000" /></label>
-        <label className="campo">E-mail<input type="email" value={valor.contato_email} onChange={set('contato_email')} placeholder="contato@cliente.com.br" /></label>
       </div>
       <div className="form-linha">
         <label className="campo">Forma de envio
@@ -19,11 +18,7 @@ export function CamposAtendimento({ valor, onChange }) {
             {FORMAS_ENVIO.map((f) => <option key={f}>{f}</option>)}
           </select>
         </label>
-        <label className="campo">Código de rastreio<input type="text" className="mono" value={valor.envio_rastreio} onChange={set('envio_rastreio')} placeholder="Pode informar depois" /></label>
-      </div>
-      <div className="form-linha">
-        <label className="campo">Onde estava instalado<input type="text" value={valor.local_instalacao} onChange={set('local_instalacao')} placeholder="Placa do veículo ou local" /></label>
-        <label className="campo" style={{ flex: '0 1 200px' }}>Parou de funcionar em<input type="date" value={valor.parou_em} onChange={set('parou_em')} /></label>
+        <label className="campo">Parou de funcionar em<input type="date" value={valor.parou_em} onChange={set('parou_em')} /></label>
       </div>
     </div>
   )

@@ -335,7 +335,7 @@ export default function Bipagem({ irPara }) {
             <div style={{ fontSize: 17, fontWeight: 600 }}>{foco.cliente}</div>
             <div className="muted">Aberto em {fmtDataHora(foco.criado_em)} por {foco.criado_por_nome}</div>
             <div className="chips" style={{ marginTop: 8 }}>
-              {foco.envio_forma && <span className="badge b-info">{foco.envio_forma}{foco.envio_rastreio ? ` · ${foco.envio_rastreio}` : ''}</span>}
+              {foco.envio_forma && <span className="badge b-info">{foco.envio_forma}</span>}
             </div>
             <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, margin: '16px 0 8px' }}>
               <span className="contador">{foco.qtd_recebida}</span>

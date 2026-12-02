@@ -85,7 +85,7 @@ export async function criarPedido(user, { tipo, cliente, retornavel, observacao,
   return pedido
 }
 
-// Atualiza contato, envio, rastreio etc. depois da abertura.
+// Atualiza contato, forma de envio etc. depois da abertura.
 export async function atualizarAtendimento(user, pedidoId, valores) {
   const [pedido] = await db.list('pedidos', { id: pedidoId })
   const novo = limparAtendimento(valores)
