@@ -11,6 +11,7 @@ import Bipagem from './pages/Bipagem.jsx'
 import Analise from './pages/Analise.jsx'
 import Suntech from './pages/Suntech.jsx'
 import PedidosLab from './pages/PedidosLab.jsx'
+import Destinacao from './pages/Destinacao.jsx'
 import Indicadores from './pages/Indicadores.jsx'
 import Configuracoes from './pages/Configuracoes.jsx'
 import Dialogos from './Dialogos.jsx'
@@ -20,7 +21,8 @@ const ABAS = [
   { id: 'suporte', nome: 'Painel do Suporte', perfis: ['suporte', 'gestao'], C: PainelSuporte },
   { id: 'bipagem', nome: 'Bipagem e recebimento', perfis: ['laboratorio', 'gestao'], C: Bipagem },
   { id: 'analise', nome: 'Análise e baixa', perfis: ['laboratorio', 'gestao'], C: Analise },
-  { id: 'pedidos', nome: 'Pedidos do Suporte', perfis: ['laboratorio'], C: PedidosLab },
+  { id: 'destinacao', nome: 'Destinação final', perfis: ['laboratorio', 'gestao'], C: Destinacao },
+  { id: 'pedidos', nome: 'Pedidos e laudos', perfis: ['laboratorio'], C: PedidosLab },
   { id: 'suntech', nome: 'Suntech', perfis: ['laboratorio', 'gestao'], C: Suntech },
   { id: 'tv', nome: 'Painel TV', perfis: ['suporte', 'laboratorio', 'gestao'], C: PainelTV },
   { id: 'indicadores', nome: 'Indicadores', perfis: ['gestao'], C: Indicadores },
@@ -109,7 +111,9 @@ function Casca() {
 
   const alertasSuporte = dados.semConhecimento.filter((s) => s.status === 'Aberto').length +
     dados.lotesSc.filter((l) => l.status === 'Aguardando Suporte').length +
-    dados.pedidos.filter((p) => p.status === 'Pendente de chegada' && diasParado(p) > dados.cfg.dias_alerta_parado).length
+    dados.pedidos.filter((p) => p.status === 'Pendente de chegada' && diasParado(p) > dados.cfg.dias_alerta_parado).length +
+    dados.pedidos.filter((p) => p.status === 'Análise concluída').length
+  const aguardandoDestino = dados.pedidos.filter((p) => p.status === 'Aguardando destinação').length
   const C = aba.C
   return (
     <div className="app">
@@ -131,6 +135,7 @@ function Casca() {
           <button key={a.id} className={a.id === aba.id ? 'ativa' : ''} onClick={() => irPara(a.id)}>
             {a.nome}
             {a.id === 'suporte' && alertasSuporte > 0 && <span className="badge b-bad">{alertasSuporte}</span>}
+            {a.id === 'destinacao' && aguardandoDestino > 0 && <span className="badge b-warn">{aguardandoDestino}</span>}
           </button>
         ))}
       </nav>

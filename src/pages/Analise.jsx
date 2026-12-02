@@ -1,8 +1,8 @@
 import React, { useMemo, useState } from 'react'
 import { useApp } from '../contexto.jsx'
-import { Badge, Foto, ListaAnexos, Modal, Reportado, mostrarLaudo } from '../componentes.jsx'
+import { Badge, Foto, Fotos, ListaAnexos, Modal, Reportado, abrirLaudo, mostrarLaudo } from '../componentes.jsx'
 import { concluirAnalise, concluirRecebimento, desfazerAnalise, marcarBoas, registrarRuim, salvarDadosAnalise } from '../lib/api.js'
-import { DEPOSITOS, aguardandoIds, diasParado, fmtData, textoEsperada, totaisPorModelo } from '../lib/regras.js'
+import { ETAPA, aguardandoIds, analiseFechada, diasParado, fmtData, fotosDe, textoEsperada, totaisPorModelo } from '../lib/regras.js'
 import { avisar, confirmar, guardar } from '../lib/dialogos.js'
 
 // Data/hora no formato do campo do navegador (AAAA-MM-DDTHH:mm), no fuso local.
@@ -21,8 +21,8 @@ function CampoPeca({ peca, campo, tipo }) {
   const [v, setV] = useState(inicial)
   return (
     <input type={tipo} value={v} onClick={(e) => e.stopPropagation()} onChange={(e) => setV(e.target.value)}
-      placeholder={campo === 'parecer' ? 'opcional' : undefined}
-      style={{ padding: '4px 6px', fontSize: 13, minWidth: campo === 'parecer' ? 180 : 170 }}
+      placeholder={campo === 'parecer' ? 'descrição deste equipamento' : undefined}
+      style={{ padding: '4px 6px', fontSize: 13, minWidth: campo === 'parecer' ? 240 : 170 }}
       onBlur={async () => {
         if (v === inicial) return
         try { await salvarDadosAnalise(user, peca, { [campo]: campo === 'ultima_comunicacao' ? deCampo(v) : v }); recarregar() }
@@ -34,19 +34,18 @@ function CampoPeca({ peca, campo, tipo }) {
 function FormRuim({ peca, onClose }) {
   const { user, dados, recarregar } = useApp()
   const [problema, setProblema] = useState(peca.problema || '')
-  const [destinacao, setDestinacao] = useState(peca.destinacao || '')
-  const [deposito, setDeposito] = useState(peca.deposito || 'AN-MATRIZ')
-  const [foto, setFoto] = useState(null)
+  const [manter, setManter] = useState(fotosDe(peca))
+  const [novas, setNovas] = useState([]) // { arquivo, previa }
   const [parecer, setParecer] = useState(peca.parecer || '')
   const [ultimaCom, setUltimaCom] = useState(paraCampo(peca.ultima_comunicacao))
-  const [previa, setPrevia] = useState(null)
   const [salvando, setSalvando] = useState(false)
   const [erro, setErro] = useState('')
   // Sugestões a partir do que já foi digitado (base para a futura lista de seleção).
   const sugestoes = (campo) => [...new Set(dados.pecas.map((p) => p[campo]).filter(Boolean))].filter((s) => !s.startsWith('Boa –')).sort()
+  const total = manter.length + novas.length
 
   return (
-    <Modal titulo={`Peça ruim · ${peca.serial}`} onClose={onClose} largura={620}>
+    <Modal titulo={`Peça com defeito · ${peca.serial}`} onClose={onClose} largura={660}>
       <p className="muted" style={{ marginTop: -6 }}>Modelo {peca.modelo}{peca.garantia && <> · garantia: <Badge s={peca.garantia} /></>}</p>
       <div className="alerta info" style={{ marginBottom: 12 }}><div><b>Problema reportado pelo cliente:</b> {peca.problema_reportado || 'não informado'}</div></div>
       <div className="grid">
@@ -54,36 +53,48 @@ function FormRuim({ peca, onClose }) {
           <input type="text" list="sug-prob" value={problema} onChange={(e) => setProblema(e.target.value)} placeholder="Ex.: peça quebrada, peça oxidada" autoFocus />
           <datalist id="sug-prob">{sugestoes('problema').map((s) => <option key={s} value={s} />)}</datalist>
         </label>
-        <label className="campo">Foto
-          <input type="file" accept="image/*" capture="environment" onChange={(e) => { const f = e.target.files[0]; setFoto(f || null); setPrevia(f ? URL.createObjectURL(f) : null) }} />
+        <label className="campo">Descrição técnica deste equipamento (vai no laudo, na ficha dele)
+          <textarea rows={3} value={parecer} onChange={(e) => setParecer(e.target.value)} placeholder="Ex.: conector com sinais de umidade, trilha da placa rompida próxima ao chip GSM" />
         </label>
-        {previa ? <img src={previa} alt="prévia" style={{ maxHeight: 180, borderRadius: 8, objectFit: 'contain' }} /> : peca.foto_path && <Foto path={peca.foto_path} />}
-        <div className="form-linha">
-          <label className="campo">Destinação (só no laudo interno)
-            <input type="text" list="sug-dest" value={destinacao} onChange={(e) => setDestinacao(e.target.value)} placeholder="Ex.: enviar para conserto, descarte" />
-            <datalist id="sug-dest">{sugestoes('destinacao').map((s) => <option key={s} value={s} />)}</datalist>
-          </label>
-          <label className="campo" style={{ flex: '0 1 240px' }}>Depósito (Sitallcom)
-            <select value={deposito} onChange={(e) => setDeposito(e.target.value)}>
-              {DEPOSITOS.map((d) => <option key={d.cod} value={d.cod}>{d.cod} – {d.nome}</option>)}
-            </select>
-          </label>
+        <div>
+          <div style={{ fontWeight: 600, fontSize: 13.5, marginBottom: 6 }}>Fotos ({total})</div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            {manter.map((f) => (
+              <span key={f} style={{ position: 'relative', display: 'inline-block' }}>
+                <Foto path={f} />
+                <button type="button" className="btn peq" title="Tirar esta foto" style={{ position: 'absolute', top: -6, right: -6, padding: '0 6px' }}
+                  onClick={() => setManter((l) => l.filter((x) => x !== f))}>✕</button>
+              </span>
+            ))}
+            {novas.map((n, i) => (
+              <span key={n.previa} style={{ position: 'relative', display: 'inline-block' }}>
+                <img className="foto-mini" src={n.previa} alt="nova foto" />
+                <button type="button" className="btn peq" title="Tirar esta foto" style={{ position: 'absolute', top: -6, right: -6, padding: '0 6px' }}
+                  onClick={() => setNovas((l) => l.filter((_, j) => j !== i))}>✕</button>
+              </span>
+            ))}
+            <label className="btn peq" style={{ cursor: 'pointer' }}>📷 Adicionar fotos
+              <input type="file" accept="image/*" multiple style={{ display: 'none' }} onChange={(e) => {
+                const arqs = [...e.target.files]
+                setNovas((l) => [...l, ...arqs.map((a) => ({ arquivo: a, previa: URL.createObjectURL(a) }))])
+                e.target.value = ''
+              }} />
+            </label>
+          </div>
+          <div className="muted" style={{ fontSize: 12.5, marginTop: 4 }}>Pode escolher várias de uma vez. Todas vão no laudo, na ficha deste equipamento.</div>
         </div>
-        <div className="form-linha">
-          <label className="campo">Observação técnica (opcional · vai no laudo)
-            <input type="text" value={parecer} onChange={(e) => setParecer(e.target.value)} placeholder="Ex.: conector com sinais de umidade" />
-          </label>
-          <label className="campo" style={{ flex: '0 1 220px' }}>Última comunicação
-            <input type="datetime-local" value={ultimaCom} onChange={(e) => setUltimaCom(e.target.value)} />
-          </label>
-        </div>
-        {deposito === 'SUNT-MANUT' && <div className="alerta info">A peça ficará disponível na aba Suntech para entrar em um lote de envio.</div>}
+        <label className="campo" style={{ maxWidth: 260 }}>Última comunicação
+          <input type="datetime-local" value={ultimaCom} onChange={(e) => setUltimaCom(e.target.value)} />
+        </label>
+        <div className="muted" style={{ fontSize: 13 }}>O destino da peça (estoque, devolver ao cliente, descarte ou Suntech) é definido depois que o Suporte fechar a tratativa com o cliente.</div>
         {erro && <div className="alerta bad">{erro}</div>}
-        <div><button className="btn primario" disabled={!problema.trim() || !destinacao.trim() || salvando} onClick={async () => {
+        <div><button className="btn primario" disabled={!problema.trim() || salvando} onClick={async () => {
           setSalvando(true); setErro('')
-          try { await registrarRuim(user, peca, { problema: problema.trim(), destinacao: destinacao.trim(), deposito, foto, parecer, ultima_comunicacao: deCampo(ultimaCom) }); recarregar(); onClose() }
-          catch (e) { setErro(e.message); setSalvando(false) }
-        }}>{salvando ? 'Salvando…' : 'Registrar peça ruim'}</button></div>
+          try {
+            await registrarRuim(user, peca, { problema: problema.trim(), fotosManter: manter, fotosNovas: novas.map((n) => n.arquivo), parecer, ultima_comunicacao: deCampo(ultimaCom) })
+            recarregar(); onClose()
+          } catch (e) { setErro(e.message); setSalvando(false) }
+        }}>{salvando ? 'Salvando…' : 'Salvar peça com defeito'}</button></div>
       </div>
     </Modal>
   )
@@ -97,6 +108,7 @@ export default function Analise() {
   const [marcadas, setMarcadas] = useState(new Set())
   const [ruim, setRuim] = useState(null)
   const [ocupado, setOcupado] = useState(false)
+  const concluidos = dados.pedidos.filter(analiseFechada).sort((a, b) => String(b.concluido_em).localeCompare(String(a.concluido_em))).slice(0, 6)
 
   const pecas = useMemo(() => (sel ? dados.pecas.filter((p) => p.pedido_id === sel.id).sort((a, b) => a.serial.localeCompare(b.serial)) : []), [dados, sel])
   const aAnalisar = pecas.filter((p) => p.status === 'Recebida')
@@ -114,6 +126,9 @@ export default function Analise() {
       await concluirRecebimento(user, sel.id)
     }
     if (naoChegaram.length && !await confirmar(`${naoChegaram.length} peça(s) do pedido não chegaram. Concluir a análise mesmo assim?`)) return
+    const semDescricao = analisadas.filter((p) => !p.parecer)
+    if (semDescricao.length && !await confirmar(`${semDescricao.length} equipamento(s) estão sem descrição técnica (${semDescricao.slice(0, 5).map((p) => p.serial).join(', ')}${semDescricao.length > 5 ? '…' : ''}). ` +
+      'No laudo, cada equipamento sai com a sua ficha; a descrição técnica é o texto próprio de cada um. Concluir mesmo assim?')) return
     setOcupado(true)
     try {
       const { blob } = await concluirAnalise(user, sel.id)
@@ -137,6 +152,20 @@ export default function Analise() {
             <div className="muted" style={{ fontSize: 12.5 }}>{p.qtd_recebida}/{textoEsperada(p)} recebidas · {diasParado(p)}d parado</div>
           </div>
         ))}
+        {concluidos.length > 0 && <>
+          <h2 style={{ padding: '14px 6px 6px', fontSize: 15 }}>Concluídos recentemente</h2>
+          {concluidos.map((p) => (
+            <div key={p.id} style={{ padding: '8px 10px', borderRadius: 10, marginBottom: 4, border: '1px solid var(--line)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}><b className="mono">{p.numero}</b><Badge s={p.status}>{ETAPA[p.status]}</Badge></div>
+              <div style={{ fontSize: 13 }}>{p.cliente}</div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 }}>
+                <span className="muted" style={{ fontSize: 12 }}>{fmtData(p.concluido_em)}</span>
+                {p.laudo_path && <button className="btn peq laranja" onClick={() => abrirLaudo(p.laudo_path, p.numero, p.id)}>📄 Laudo</button>}
+              </div>
+            </div>
+          ))}
+          <div className="muted" style={{ fontSize: 12, padding: '4px 6px' }}>Todos os pedidos e laudos: aba <b>Pedidos e laudos</b>.</div>
+        </>}
       </div>
 
       {sel && (
@@ -166,7 +195,7 @@ export default function Analise() {
                 </button>
                 <button className="btn ok" disabled={!marcadasValidas.length || ocupado} onClick={async () => {
                   setOcupado(true); await marcarBoas(user, sel.id, marcadasValidas); setMarcadas(new Set()); recarregar(); setOcupado(false)
-                }}>Boa – reutilização ({marcadasValidas.length})</button>
+                }}>✓ Sem anomalia ({marcadasValidas.length})</button>
               </div>
             </div>
             {!aAnalisar.length ? <div className="vazio">Todas as peças recebidas já foram analisadas.</div> : (
@@ -178,7 +207,7 @@ export default function Analise() {
                       <td><input type="checkbox" checked={marcadas.has(p.id)} readOnly /></td>
                       <td className="mono">{p.serial}</td><td>{p.modelo}</td><td><Reportado peca={p} pedido={sel} /></td><td>{p.garantia ? <Badge s={p.garantia} /> : '—'}</td>
                       <td><CampoPeca peca={p} campo="ultima_comunicacao" tipo="datetime-local" /></td>
-                      <td className="num"><button className="btn peq perigo" onClick={(e) => { e.stopPropagation(); setRuim(p) }}>Peça ruim…</button></td>
+                      <td className="num"><button className="btn peq perigo" onClick={(e) => { e.stopPropagation(); setRuim(p) }}>Com defeito…</button></td>
                     </tr>
                   ))}</tbody>
                 </table>
@@ -191,15 +220,15 @@ export default function Analise() {
             {!analisadas.length ? <div className="vazio">Nada analisado ainda.</div> : (
               <div className="tabela-rolagem">
                 <table>
-                  <thead><tr><th>ID</th><th>Modelo</th><th>Resultado</th><th>Problema reportado</th><th>Problema identificado</th><th>Última comunicação</th><th>Observação técnica</th><th>Foto</th><th>Destinação</th><th>Depósito</th><th></th></tr></thead>
+                  <thead><tr><th>ID</th><th>Modelo</th><th>Resultado</th><th>Problema reportado</th><th>Problema identificado</th><th>Última comunicação</th><th>Descrição técnica (vai no laudo)</th><th>Fotos</th><th></th></tr></thead>
                   <tbody>{analisadas.map((p) => (
                     <tr key={p.id}>
                       <td className="mono">{p.serial}</td><td>{p.modelo}</td><td><Badge s={p.status} /></td><td><Reportado peca={p} pedido={sel} /></td><td>{p.problema || '—'}</td>
                       <td><CampoPeca peca={p} campo="ultima_comunicacao" tipo="datetime-local" /></td>
                       <td><CampoPeca peca={p} campo="parecer" tipo="text" /></td>
-                      <td><Foto path={p.foto_path} /></td><td>{p.destinacao}</td><td>{p.deposito}</td>
+                      <td><Fotos peca={p} /></td>
                       <td className="num" style={{ whiteSpace: 'nowrap' }}>
-                        {p.status === 'Ruim' && <button className="btn peq" onClick={() => setRuim(p)}>Editar</button>}{' '}
+                        {p.status === 'Ruim' && <button className="btn peq" onClick={() => setRuim(p)}>Editar / fotos</button>}{' '}
                         <button className="btn peq" onClick={async () => { await desfazerAnalise(user, p); recarregar() }}>Desfazer</button>
                       </td>
                     </tr>

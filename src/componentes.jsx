@@ -1,14 +1,14 @@
 import React, { useEffect, useState } from 'react'
 import { useApp } from './contexto.jsx'
-import { urlArquivo, listar, adicionarAnexos, atualizarAtendimento, desfazerAnalise, gerarLaudo, laudoAtualizado, laudoInterno, reabrirAnalise, removerAnexo } from './lib/api.js'
-import { aguardandoIds, atendimentoVazio, diasParado, fmtData, fmtDataHora, textoEsperada, totaisPorModelo } from './lib/regras.js'
+import { urlArquivo, listar, adicionarAnexos, atualizarAtendimento, desfazerAnalise, gerarLaudo, laudoAtualizado, laudoInterno, reabrirAnalise, removerAnexo, voltarParaTratativa } from './lib/api.js'
+import { aguardandoIds, analiseFechada, atendimentoVazio, diasParado, fmtData, fmtDataHora, fotosDe, textoEsperada, totaisPorModelo } from './lib/regras.js'
 import { CamposAtendimento, EscolherAnexos } from './atendimento.jsx'
 import { backend } from './lib/backend.js'
 import { avisar, baixarArquivo, confirmar } from './lib/dialogos.js'
 
 const COR_STATUS = {
   'Pendente de chegada': 'b-warn', 'Recebido parcial': 'b-info', Recebido: 'b-info',
-  'Em análise': 'b-navy', 'Análise concluída': 'b-ok',
+  'Em análise': 'b-navy', 'Análise concluída': 'b-info', 'Aguardando destinação': 'b-warn', Finalizado: 'b-ok',
   Esperada: 'b-neutro', Recebida: 'b-info', Boa: 'b-ok', Ruim: 'b-bad',
   Aberto: 'b-bad', Resolvido: 'b-ok', Dentro: 'b-ok', Fora: 'b-bad', 'Sem data de saída': 'b-neutro',
   Montando: 'b-neutro', Enviado: 'b-warn', Retornado: 'b-ok', Consertada: 'b-ok', 'Sem conserto/descarte': 'b-bad',
@@ -48,6 +48,13 @@ export function Foto({ path }) {
       )}
     </>
   )
+}
+
+// Várias fotos da peça, lado a lado (clique amplia).
+export function Fotos({ peca }) {
+  const lista = fotosDe(peca)
+  if (!lista.length) return <span className="muted">—</span>
+  return <span style={{ display: 'inline-flex', gap: 4, flexWrap: 'wrap' }}>{lista.map((f) => <Foto key={f} path={f} />)}</span>
 }
 
 // ---- Laudo em PDF ----
@@ -149,7 +156,7 @@ export function Reportado({ peca, pedido }) {
 
 export function DiasParado({ pedido, limite }) {
   const d = diasParado(pedido)
-  if (pedido.status === 'Análise concluída') return <span className="muted">—</span>
+  if (pedido.status === 'Finalizado') return <span className="muted">—</span>
   const cls = pedido.status === 'Pendente de chegada' && d > limite ? 'b-bad' : d > limite ? 'b-warn' : 'b-neutro'
   return <span className={'badge ' + cls}>{d} {d === 1 ? 'dia' : 'dias'}</span>
 }
@@ -260,27 +267,32 @@ export function DetalhePedido({ pedido, onClose }) {
       </div>
       {atual.problema_reportado && <div className="alerta info" style={{ marginBottom: 10 }}><div><b>Problema reportado pelo cliente:</b> {atual.problema_reportado}</div></div>}
       {atual.observacao && <p className="muted">Obs. interna: {atual.observacao}</p>}
+      {atual.tratativa_em && <div className="alerta warn" style={{ marginBottom: 10 }}><div><b>Tratativa com o cliente</b> registrada pelo {atual.tratativa_por_nome} em {fmtDataHora(atual.tratativa_em)}{atual.tratativa_obs ? <>: {atual.tratativa_obs}</> : '.'}</div></div>}
+      {atual.finalizado_em && <div className="alerta ok" style={{ marginBottom: 10 }}><div><b>Finalizado</b> pelo {atual.finalizado_por_nome} em {fmtDataHora(atual.finalizado_em)}: destino de cada peça na tabela abaixo.</div></div>}
       <DadosAtendimento pedido={atual} />
       <div className="linha-titulo">
         {atual.laudo_path && <button className="btn laranja" onClick={() => abrirLaudo(atual.laudo_path, atual.numero, atual.id)}>📄 Ver laudo (PDF)</button>}
         {atual.laudo_path && podeEditar && <button className="btn" title="Gera o laudo de novo com os dados atuais" onClick={async () => { const b = await gerarLaudo(user, atual.id); recarregar(); mostrarLaudo(b, atual.numero, atual.id) }}>Atualizar laudo</button>}
-        {atual.status === 'Análise concluída' && !atual.laudo_path && (
+        {analiseFechada(atual) && !atual.laudo_path && (
           <button className="btn laranja" onClick={async () => { const b = await gerarLaudo(user, atual.id); recarregar(); mostrarLaudo(b, atual.numero, atual.id) }}>Gerar laudo (PDF)</button>
         )}
         {atual.status === 'Análise concluída' && podeEditar && (
           <button className="btn" onClick={async () => { if (await confirmar('Reabrir a análise deste pedido?')) { await reabrirAnalise(user, atual.id); recarregar() } }}>Reabrir análise</button>
         )}
+        {atual.status === 'Aguardando destinação' && (
+          <button className="btn" onClick={async () => { if (await confirmar('Devolver este pedido para a tratativa do Suporte (para mudar a decisão com o cliente)?')) { await voltarParaTratativa(user, atual.id); recarregar() } }}>Voltar para a tratativa</button>
+        )}
       </div>
       <div className="tabela-rolagem">
         <table>
-          <thead><tr><th>ID</th><th>Modelo</th><th>Status</th><th>Recebida em</th><th>Garantia</th><th>Reportado</th><th>Identificado</th><th>Foto</th><th>Destinação</th><th>Depósito</th>{podeEditar && <th></th>}</tr></thead>
+          <thead><tr><th>ID</th><th>Modelo</th><th>Status</th><th>Recebida em</th><th>Garantia</th><th>Reportado</th><th>Identificado</th><th>Descrição técnica</th><th>Fotos</th><th>Decisão do Suporte</th><th>Destino final</th>{podeEditar && <th></th>}</tr></thead>
           <tbody>
             {pecas.map((p) => (
               <tr key={p.id}>
                 <td className="mono">{p.serial}</td><td>{p.modelo}</td><td><Badge s={p.status} /></td>
                 <td>{fmtDataHora(p.recebido_em)}</td><td>{p.garantia ? <Badge s={p.garantia} /> : '—'}</td>
-                <td><Reportado peca={p} pedido={atual} /></td><td>{p.problema || '—'}</td><td><Foto path={p.foto_path} /></td><td>{p.destinacao || '—'}</td><td>{p.deposito || '—'}</td>
-                {podeEditar && <td>{(p.status === 'Boa' || p.status === 'Ruim') && atual.status !== 'Análise concluída' &&
+                <td><Reportado peca={p} pedido={atual} /></td><td>{p.problema || '—'}</td><td>{p.parecer || '—'}</td><td><Fotos peca={p} /></td><td>{p.tratativa || '—'}</td><td>{p.destino_final || p.destinacao || '—'}{p.deposito && <div className="muted" style={{ fontSize: 12 }}>{p.deposito}</div>}</td>
+                {podeEditar && <td>{(p.status === 'Boa' || p.status === 'Ruim') && !analiseFechada(atual) &&
                   <button className="btn peq" onClick={async () => { await desfazerAnalise(user, p); recarregar() }}>Desfazer</button>}</td>}
               </tr>
             ))}

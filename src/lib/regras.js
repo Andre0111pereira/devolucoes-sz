@@ -58,7 +58,37 @@ export function totaisPorModelo(itens, campo = 'modelo') {
   return Object.entries(t).sort((a, b) => b[1] - a[1])
 }
 
-export const STATUS = ['Pendente de chegada', 'Recebido parcial', 'Recebido', 'Em análise', 'Análise concluída']
+export const STATUS = ['Pendente de chegada', 'Recebido parcial', 'Recebido', 'Em análise', 'Análise concluída', 'Aguardando destinação', 'Finalizado']
+
+// Depois da análise: o Suporte fecha a tratativa com o cliente ("Análise concluída"),
+// o laboratório dá o destino físico de cada peça ("Aguardando destinação") e o pedido termina ("Finalizado").
+export const POS_ANALISE = ['Análise concluída', 'Aguardando destinação', 'Finalizado']
+export const analiseFechada = (p) => POS_ANALISE.includes(p?.status)
+export const finalizado = (p) => p?.status === 'Finalizado'
+// Nome de cada etapa para quem está olhando (o status gravado continua o mesmo).
+export const ETAPA = {
+  'Análise concluída': 'Tratativa com o Suporte',
+  'Aguardando destinação': 'Destinação final',
+  Finalizado: 'Finalizado',
+}
+
+// Decisão do Suporte com o cliente, peça por peça.
+export const TRATATIVAS = ['Devolver o mesmo equipamento ao cliente', 'Cancelamento', 'Nova adesão (troca por peça quebrada)', 'Outro']
+// Destino físico dado pelo laboratório depois da tratativa.
+export const DESTINOS_FINAIS = [
+  { nome: 'Estoque (reutilização)', deposito: 'ALMOX-MATRIZ' },
+  { nome: 'Devolver ao cliente', deposito: null },
+  { nome: 'Descarte', deposito: null },
+  { nome: 'Suntech – manutenção', deposito: 'SUNT-MANUT' },
+]
+// Sugestão de destino a partir da decisão do Suporte (o laboratório pode trocar).
+export function destinoSugerido(peca) {
+  if (peca.tratativa === 'Devolver o mesmo equipamento ao cliente') return 'Devolver ao cliente'
+  if (peca.status === 'Boa') return 'Estoque (reutilização)'
+  return ''
+}
+// Fotos da peça (várias); peças antigas tinham uma só em foto_path.
+export const fotosDe = (p) => (Array.isArray(p?.fotos) && p.fotos.length ? p.fotos : p?.foto_path ? [p.foto_path] : [])
 
 export const DEPOSITOS = [
   { cod: 'AN-MATRIZ', nome: 'Departamento de Análise' },
@@ -68,7 +98,7 @@ export const DEPOSITOS = [
 
 // Status do pedido calculado a partir das peças.
 export function calcularStatus(pedido, pecas) {
-  if (pedido.status === 'Análise concluída') return pedido.status
+  if (POS_ANALISE.includes(pedido.status)) return pedido.status
   const total = pecas.length
   const recebidas = pecas.filter((p) => p.status !== 'Esperada').length
   const analisadas = pecas.filter((p) => p.status === 'Boa' || p.status === 'Ruim').length
@@ -87,7 +117,9 @@ export function diasEntre(a, b = new Date()) {
 
 // Dias parado = dias desde a última movimentação relevante do pedido.
 export function diasParado(pedido) {
-  if (pedido.status === 'Análise concluída') return 0
+  if (pedido.status === 'Finalizado') return 0
+  if (pedido.status === 'Análise concluída') return diasEntre(pedido.concluido_em)
+  if (pedido.status === 'Aguardando destinação') return diasEntre(pedido.tratativa_em || pedido.concluido_em)
   const ref = pedido.analise_inicio_em || pedido.recebido_em || pedido.criado_em
   return diasEntre(ref)
 }

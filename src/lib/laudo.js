@@ -40,9 +40,10 @@ async function logoRecortado() {
 const tamanhoImagem = (url) => new Promise((res) => { const i = new Image(); i.onload = () => res({ w: i.width, h: i.height }); i.onerror = () => res(null); i.src = url })
 
 // Laudo técnico de análise.
-// interno = false → versão para o cliente: parecer técnico, equipamentos sem anomalia (com a última
-//                    comunicação) e equipamentos com anomalia (diagnóstico e foto).
-// interno = true  → mesma coisa + destinação e depósito de cada peça.
+// interno = false → versão para o cliente: parecer, resumo e uma ficha por equipamento (relato, análise,
+//                    resultado, descrição técnica, última comunicação e fotos).
+// interno = true  → mesma coisa + decisão do Suporte e destino final de cada peça.
+// fotos = { [id da peça]: [urls] }
 export async function gerarLaudoPdf({ pedido, pecas, ruins, fotos, analista, interno = false }) {
   const doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true })
   const W = 210, M = 16, L = W - 2 * M, BASE = 297 - 18
@@ -117,50 +118,40 @@ export async function gerarLaudoPdf({ pedido, pecas, ruins, fotos, analista, int
     `O presente laudo apresenta o resultado da análise técnica realizada pelo laboratório da Santos e Zanon nos ` +
     `equipamentos recebidos referentes ao pedido ${pedido.numero}` +
     (repGeral ? `, cujo problema reportado pelo cliente foi: "${repGeral}".` : '.') +
-    ` Cada equipamento foi identificado pelo seu ID e submetido aos testes de funcionamento previstos no ` +
-    `procedimento de análise do laboratório, considerando o problema relatado.`)
+    ` Cada equipamento foi identificado pelo seu ID e analisado individualmente, com os testes de funcionamento ` +
+    `previstos no procedimento do laboratório. O resultado de cada um está descrito na sua própria ficha.`)
 
-  // ---------------- 2. Equipamentos sem anomalia ----------------
+  // ---------------- 2. Resumo ----------------
+  const analisadasLista = pecas.filter((p) => p.status === 'Boa' || p.status === 'Ruim').sort((a, b) => a.serial.localeCompare(b.serial))
   let n = 1
-  if (boas.length) {
+  if (analisadasLista.length) {
     n++
-    secao(`${n}. Equipamentos sem anomalia (${boas.length})`)
-    const comData = boas.filter((p) => p.ultima_comunicacao).length
-    paragrafo(
-      `De acordo com as análises realizadas` +
-      (repGeral ? ` e considerando o problema reportado ("${repGeral}")` : '') +
-      `, não foi identificada nenhuma anomalia ${boas.length === 1 ? 'no equipamento relacionado abaixo' : 'nos equipamentos relacionados abaixo'}. ` +
-      `${boas.length === 1 ? 'O equipamento apresentou' : 'Os equipamentos apresentaram'} funcionamento normal durante os testes e ` +
-      `${boas.length === 1 ? 'encontra-se apto' : 'encontram-se aptos'} para uso.` +
-      (comData ? ` A data e a hora da última comunicação registrada de cada equipamento estão indicadas na tabela.` : ''))
-
-    const reportado = (p) => semPonto(p.problema_reportado || pedido.problema_reportado) || '—'
+    secao(`${n}. Resumo dos equipamentos analisados (${analisadasLista.length})`)
     const cols = [
-      { t: 'ID', w: 28, v: (p) => p.serial },
-      { t: 'Modelo', w: 22, v: (p) => p.modelo },
-      { t: 'Problema reportado', w: 48, v: reportado },
-      { t: 'Última comunicação', w: 33, v: (p) => (p.ultima_comunicacao ? fmtDataHora(p.ultima_comunicacao) : 'não informada') },
-      { t: 'Resultado', w: L - 131, v: (p) => ['Sem anomalia. Apto para uso.', p.parecer, interno && p.deposito ? `Destino: ${p.deposito}` : ''].filter(Boolean).join('\n') },
+      { t: 'Nº', w: 12, v: (p, i) => String(i + 1) },
+      { t: 'ID', w: 34, v: (p) => p.serial },
+      { t: 'Modelo', w: 28, v: (p) => p.modelo },
+      { t: 'Resultado', w: L - 74, v: (p) => (p.status === 'Boa' ? 'Sem anomalia · apto para uso' : `Com anomalia · ${semPonto(p.problema) || 'ver ficha'}`) },
     ]
     const cabecalho = () => {
-      doc.setFillColor(...AZUL); doc.rect(M, y, L, 7.5, 'F')
+      doc.setFillColor(...AZUL); doc.rect(M, y, L, 7, 'F')
       doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); doc.setTextColor(255)
       let x = M
-      for (const c of cols) { doc.text(c.t, x + 2, y + 5); x += c.w }
-      y += 7.5
+      for (const c of cols) { doc.text(c.t, x + 2, y + 4.8); x += c.w }
+      y += 7
     }
     garantir(20); cabecalho()
-    boas.forEach((p, i) => {
+    analisadasLista.forEach((p, i) => {
       doc.setFont('helvetica', 'normal'); doc.setFontSize(8.8)
-      const txt = cols.map((c) => doc.splitTextToSize(String(c.v(p)), c.w - 4))
-      const h = Math.max(...txt.map((t) => t.length)) * 3.9 + 3.5
+      const txt = cols.map((c) => doc.splitTextToSize(c.v(p, i), c.w - 4))
+      const h = Math.max(...txt.map((t) => t.length)) * 3.9 + 3
       if (y + h > BASE) { doc.addPage(); y = M; cabecalho(); doc.setFont('helvetica', 'normal'); doc.setFontSize(8.8) }
       if (i % 2) { doc.setFillColor(247, 248, 251); doc.rect(M, y, L, h, 'F') }
       let x = M
       cols.forEach((c, k) => {
-        doc.setTextColor(...(k === 3 && !p.ultima_comunicacao ? CINZA : TEXTO))
-        doc.setFont('helvetica', k === 4 ? 'bold' : 'normal')
-        doc.text(txt[k], x + 2, y + 4.6)
+        doc.setTextColor(...(k === 3 ? (p.status === 'Boa' ? [24, 120, 70] : [180, 40, 40]) : TEXTO))
+        doc.setFont('helvetica', k === 3 ? 'bold' : 'normal')
+        doc.text(txt[k], x + 2, y + 4.3)
         x += c.w
       })
       doc.setDrawColor(220); doc.setLineWidth(0.2); doc.line(M, y + h, W - M, y + h)
@@ -169,57 +160,96 @@ export async function gerarLaudoPdf({ pedido, pecas, ruins, fotos, analista, int
     y += 4
   }
 
-  // ---------------- 3. Equipamentos com anomalia ----------------
-  if (ruins.length) {
-    n++
-    // título, texto e a primeira ficha ficam juntos na mesma página
-    if (y + 125 > BASE) { doc.addPage(); y = M }
-    secao(`${n}. Equipamentos com anomalia (${ruins.length})`)
-    paragrafo(
-      `Nos equipamentos relacionados a seguir, a análise técnica identificou anomalias que comprometem o ` +
-      `funcionamento ou justificam o problema reportado. O diagnóstico de cada equipamento e o respectivo ` +
-      `registro fotográfico estão descritos abaixo.`)
-    const LT = 80, FW = L - LT - 6, FH = 74
-    let k = 0
-    for (const p of ruins) {
-      k++
-      const foto = fotos[p.id] ? await paraDataUrl(fotos[p.id]).catch(() => null) : null
-      const dim = foto ? await tamanhoImagem(foto) : null
-      let fw = 0, fh = 0
-      if (foto) { const e = dim ? Math.min(FW / dim.w, FH / dim.h) : 1; fw = dim ? dim.w * e : FW; fh = dim ? dim.h * e : FH }
+  // ---------------- 3. Análise individual ----------------
+  // monta os textos da ficha de um equipamento e mede a altura (para não separar título e primeira ficha)
+  const fichaDe = (p) => {
+      const boa = p.status === 'Boa'
       const rep = semPonto(p.problema_reportado || pedido.problema_reportado)
-      doc.setFontSize(9.5)
+      const ult = p.ultima_comunicacao ? fmtDataHora(p.ultima_comunicacao) : null
+      const analise =
+        `O equipamento ID ${p.serial} (${p.modelo}) foi submetido aos testes de funcionamento previstos no procedimento do laboratório` +
+        (rep ? `, considerando o problema reportado pelo cliente ("${rep}")` : '') + '. ' +
+        (boa
+          ? 'Não foi identificada nenhuma anomalia neste equipamento: ele apresentou funcionamento normal durante os testes.'
+          : `Após a análise técnica, foi identificada a seguinte anomalia neste equipamento: ${semPonto(p.problema) || 'não descrita'}.`) +
+        (ult ? ` A última comunicação registrada deste equipamento ocorreu em ${ult}.` : '')
       const blocos = [
         ['PROBLEMA REPORTADO PELO CLIENTE', rep || 'Não informado', 'normal'],
-        ['DIAGNÓSTICO', `Após a análise técnica, foi identificada a seguinte anomalia: ${semPonto(p.problema) || '—'}.` + (p.parecer ? ` ${p.parecer}` : ''), 'bold'],
-        ['ÚLTIMA COMUNICAÇÃO', p.ultima_comunicacao ? fmtDataHora(p.ultima_comunicacao) : 'Não informada', 'normal'],
-        ...(interno ? [['DESTINAÇÃO', [p.destinacao, p.deposito ? `Depósito: ${p.deposito}` : ''].filter(Boolean).join(' · ') || '—', 'normal']] : []),
-      ].map(([rot, val, peso]) => [rot, doc.splitTextToSize(String(val), LT - 6), peso])
-      const altTexto = blocos.reduce((h, [, linhas]) => h + 4.6 + linhas.length * 4.3 + 3, 0)
-      const corpo = Math.max(altTexto, foto ? fh : 12) + 6
-      if (y + 9 + corpo > BASE) { doc.addPage(); y = M }
+        ['ANÁLISE REALIZADA', analise, 'normal'],
+        ['RESULTADO', boa ? 'Sem anomalia. Equipamento apto para uso.' : `Com anomalia: ${semPonto(p.problema) || '—'}.`, 'bold'],
+        ...(p.parecer ? [['DESCRIÇÃO TÉCNICA', p.parecer, 'normal']] : []),
+        ['ÚLTIMA COMUNICAÇÃO', ult || 'Não informada', 'normal'],
+        ...(interno ? [
+          ['DECISÃO DO SUPORTE COM O CLIENTE', p.tratativa || 'Ainda não registrada', 'normal'],
+          ['DESTINO FINAL', [p.destino_final || p.destinacao, p.deposito ? `Depósito: ${p.deposito}` : ''].filter(Boolean).join(' · ') || 'Ainda não definido', 'normal'],
+        ] : []),
+      ].map(([rot, val, peso]) => { doc.setFont('helvetica', peso); doc.setFontSize(9.5); return [rot, doc.splitTextToSize(String(val), L - 8), peso] })
+      const corpo = blocos.reduce((h, [, linhas]) => h + 4.6 + linhas.length * 4.3 + 3, 0) + 3
+      return { boa, blocos, corpo }
+  }
+  if (analisadasLista.length) {
+    n++
+    if (y + 30 + fichaDe(analisadasLista[0]).corpo + 8 > BASE) { doc.addPage(); y = M }
+    secao(`${n}. Análise individual dos equipamentos`)
+    paragrafo('Cada equipamento foi analisado separadamente. A seguir estão o relato do cliente, a análise realizada, o resultado ' +
+      'e as observações técnicas de cada um, com o registro fotográfico quando houver.')
+    let k = 0
+    for (const p of analisadasLista) {
+      k++
+      const { boa, blocos, corpo } = fichaDe(p)
+      if (y + 8 + corpo > BASE) { doc.addPage(); y = M }
       doc.setFillColor(...AZUL); doc.rect(M, y, L, 8, 'F')
       doc.setTextColor(255); doc.setFont('helvetica', 'bold'); doc.setFontSize(10)
-      doc.text(`${k}.  ID ${p.serial}`, M + 3, y + 5.5)
-      doc.setFont('helvetica', 'normal'); doc.text(`Modelo ${p.modelo}`, W - M - 3, y + 5.5, { align: 'right' })
+      doc.text(`${k}.  ID ${p.serial}  ·  ${p.modelo}`, M + 3, y + 5.5)
+      const selo = boa ? 'SEM ANOMALIA' : 'COM ANOMALIA'
+      doc.setFontSize(8.5)
+      const sw = doc.getTextWidth(selo) + 6
+      doc.setFillColor(...(boa ? [34, 150, 90] : [200, 55, 55])); doc.roundedRect(W - M - sw - 2, y + 1.6, sw, 4.8, 1.2, 1.2, 'F')
+      doc.setTextColor(255); doc.text(selo, W - M - 2 - sw / 2, y + 5, { align: 'center' })
       const topo = y + 8
       doc.setDrawColor(210); doc.setLineWidth(0.3); doc.rect(M, topo, L, corpo)
       let ty = topo + 6
       for (const [rot, linhas, peso] of blocos) {
-        doc.setFont('helvetica', 'normal'); doc.setFontSize(7.6); doc.setTextColor(...CINZA); doc.text(rot, M + 3, ty)
-        doc.setFont('helvetica', peso); doc.setFontSize(9.5); doc.setTextColor(...TEXTO); doc.text(linhas, M + 3, ty + 4.6)
+        doc.setFont('helvetica', 'normal'); doc.setFontSize(7.6); doc.setTextColor(...CINZA); doc.text(rot, M + 4, ty)
+        doc.setFont('helvetica', peso); doc.setFontSize(9.5); doc.setTextColor(...(rot === 'RESULTADO' ? (boa ? [24, 120, 70] : [180, 40, 40]) : TEXTO))
+        doc.text(linhas, M + 4, ty + 4.6)
         ty += 4.6 + linhas.length * 4.3 + 3
       }
-      const fx = M + LT + 3, fy = topo + 3
-      if (foto) {
-        doc.addImage(foto, 'JPEG', fx + (FW - fw) / 2, fy, fw, fh, undefined, 'MEDIUM')
-        doc.setDrawColor(190); doc.rect(fx + (FW - fw) / 2, fy, fw, fh)
-      } else {
-        doc.setFillColor(245, 246, 249); doc.rect(fx, fy, FW, 12, 'F')
-        doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(150)
-        doc.text('sem registro fotográfico', fx + FW / 2, fy + 7.5, { align: 'center' })
+      y = topo + corpo + 4
+
+      // registro fotográfico: uma foto grande, ou duas por linha
+      const urls = fotos[p.id] || []
+      const imgs = []
+      for (const u of urls) {
+        const d = await paraDataUrl(u).catch(() => null)
+        if (d) imgs.push({ d, dim: await tamanhoImagem(d) })
       }
-      y = topo + corpo + 6
+      if (imgs.length) {
+        const umaSo = imgs.length === 1
+        const CW = umaSo ? 130 : (L - 6) / 2, CH = umaSo ? 95 : 70
+        garantir(8 + CH)
+        doc.setFont('helvetica', 'normal'); doc.setFontSize(7.6); doc.setTextColor(...CINZA)
+        doc.text(`REGISTRO FOTOGRÁFICO · ID ${p.serial} (${imgs.length} ${imgs.length === 1 ? 'foto' : 'fotos'})`, M, y + 3)
+        y += 5
+        for (let i = 0; i < imgs.length; i += umaSo ? 1 : 2) {
+          garantir(CH + 3)
+          imgs.slice(i, i + (umaSo ? 1 : 2)).forEach((im, j) => {
+            const e = im.dim ? Math.min(CW / im.dim.w, CH / im.dim.h) : 1
+            const fw = im.dim ? im.dim.w * e : CW, fh = im.dim ? im.dim.h * e : CH
+            const cx = umaSo ? M + (L - CW) / 2 : M + j * (CW + 6)
+            const fx = cx + (CW - fw) / 2
+            doc.addImage(im.d, 'JPEG', fx, y, fw, fh, undefined, 'MEDIUM')
+            doc.setDrawColor(190); doc.rect(fx, y, fw, fh)
+          })
+          y += CH + 3
+        }
+        y += 3
+      } else if (!boa) {
+        doc.setFont('helvetica', 'italic'); doc.setFontSize(8.5); doc.setTextColor(150)
+        doc.text('Sem registro fotográfico para este equipamento.', M, y + 2)
+        y += 6
+      }
+      y += 2
     }
   }
 
@@ -231,7 +261,7 @@ export async function gerarLaudoPdf({ pedido, pecas, ruins, fotos, analista, int
   let conclusao = `Dos ${pl(analisadas, 'equipamento analisado', 'equipamentos analisados')}, ` +
     `${pl(boas.length, 'não apresentou', 'não apresentaram')} anomalia e ${boas.length === 1 ? 'está apto' : 'estão aptos'} para uso`
   if (!boas.length) conclusao = `Dos ${pl(analisadas, 'equipamento analisado', 'equipamentos analisados')}, nenhum ficou sem anomalia`
-  if (ruins.length) conclusao += `, e ${pl(ruins.length, 'apresentou', 'apresentaram')} anomalia, conforme o diagnóstico descrito neste laudo`
+  if (ruins.length) conclusao += `, e ${pl(ruins.length, 'apresentou', 'apresentaram')} anomalia, conforme a ficha individual de cada equipamento`
   conclusao += '.'
   if (naoRecebidas.length) conclusao += ` ${pl(naoRecebidas.length, 'equipamento previsto', 'equipamentos previstos')} no pedido não ${naoRecebidas.length === 1 ? 'foi recebido' : 'foram recebidos'} pelo laboratório e, portanto, não ${naoRecebidas.length === 1 ? 'foi analisado' : 'foram analisados'}.`
   conclusao += ' Este laudo refere-se exclusivamente aos equipamentos e às condições verificadas na data da análise.'

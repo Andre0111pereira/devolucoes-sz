@@ -1,9 +1,10 @@
 import React, { useState } from 'react'
 import { useApp } from '../contexto.jsx'
 import { Badge, DetalhePedido, DiasParado, Modal, abrirLaudo, mostrarLaudo } from '../componentes.jsx'
-import { gerarLaudo, resolverSemConhecimento } from '../lib/api.js'
+import { gerarLaudo, registrarTratativa, resolverSemConhecimento } from '../lib/api.js'
 import { BadgeLote, DetalheLoteSc, resumoTotais } from './LotesSc.jsx'
-import { STATUS, aguardandoIds, diasParado, fmtData, fmtDataHora, textoEsperada } from '../lib/regras.js'
+import { ETAPA, STATUS, TRATATIVAS, aguardandoIds, diasParado, fmtData, fmtDataHora, textoEsperada } from '../lib/regras.js'
+import { avisar } from '../lib/dialogos.js'
 
 function ResolverSC({ reg, onClose }) {
   const { user, dados, recarregar } = useApp()
@@ -28,11 +29,66 @@ function ResolverSC({ reg, onClose }) {
   )
 }
 
+// Depois do laudo: o Suporte combina com o cliente o que acontece com cada peça e devolve ao laboratório.
+function Tratativa({ pedido, onClose }) {
+  const { user, dados, recarregar } = useApp()
+  const pecas = dados.pecas.filter((x) => x.pedido_id === pedido.id && (x.status === 'Boa' || x.status === 'Ruim')).sort((a, b) => a.serial.localeCompare(b.serial))
+  const [dec, setDec] = useState(() => Object.fromEntries(pecas.map((x) => [x.id, x.tratativa || ''])))
+  const [obs, setObs] = useState(pedido.tratativa_obs || '')
+  const [salvando, setSalvando] = useState(false)
+  const faltam = pecas.filter((x) => !dec[x.id]).length
+  const temOutro = Object.values(dec).includes('Outro')
+  const todas = (v) => setDec(Object.fromEntries(pecas.map((x) => [x.id, v])))
+  return (
+    <Modal titulo={`Tratativa com o cliente · ${pedido.numero} · ${pedido.cliente}`} onClose={onClose}>
+      <p className="muted" style={{ marginTop: -4 }}>Leia o laudo, combine com o cliente o que acontece com cada equipamento e envie de volta ao Laboratório,
+        que dá o destino final (estoque, devolver ao cliente, descarte ou Suntech).</p>
+      <div className="linha-titulo" style={{ marginBottom: 8 }}>
+        {pedido.laudo_path && <button className="btn laranja" onClick={() => abrirLaudo(pedido.laudo_path, pedido.numero, pedido.id)}>📄 Ver laudo</button>}
+        <div className="dir" style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+          <span className="muted" style={{ fontSize: 13 }}>Aplicar a todas:</span>
+          <select value="" onChange={(e) => e.target.value && todas(e.target.value)} style={{ width: 300 }}>
+            <option value="">Escolha…</option>
+            {TRATATIVAS.map((t) => <option key={t}>{t}</option>)}
+          </select>
+        </div>
+      </div>
+      <div className="tabela-rolagem" style={{ maxHeight: '45vh' }}>
+        <table>
+          <thead><tr><th>ID</th><th>Modelo</th><th>Resultado da análise</th><th style={{ width: 320 }}>Decisão com o cliente</th></tr></thead>
+          <tbody>{pecas.map((x) => (
+            <tr key={x.id}>
+              <td className="mono">{x.serial}</td><td>{x.modelo}</td>
+              <td><Badge s={x.status}>{x.status === 'Boa' ? 'Sem anomalia' : 'Com defeito'}</Badge>{x.problema && <div style={{ fontSize: 12.5 }}>{x.problema}</div>}</td>
+              <td><select value={dec[x.id]} onChange={(e) => setDec((d) => ({ ...d, [x.id]: e.target.value }))}>
+                <option value="">Escolha…</option>
+                {TRATATIVAS.map((t) => <option key={t}>{t}</option>)}
+              </select></td>
+            </tr>
+          ))}</tbody>
+        </table>
+      </div>
+      <label className="campo" style={{ marginTop: 12 }}>Observação da tratativa {temOutro ? '(obrigatória quando a decisão é "Outro")' : '(opcional)'}
+        <textarea rows={2} value={obs} onChange={(e) => setObs(e.target.value)} placeholder="Ex.: cliente vai pagar a peça quebrada; nova adesão aberta no contrato 1234" />
+      </label>
+      <div style={{ marginTop: 12, display: 'flex', gap: 10, alignItems: 'center' }}>
+        <button className="btn primario" disabled={salvando || faltam > 0 || (temOutro && !obs.trim())} onClick={async () => {
+          setSalvando(true)
+          try { await registrarTratativa(user, pedido.id, { decisoes: dec, obs }); recarregar(); onClose() }
+          catch (e) { avisar('Não foi possível salvar: ' + e.message); setSalvando(false) }
+        }}>{salvando ? 'Salvando…' : 'Finalizar tratativa e enviar ao Laboratório'}</button>
+        {faltam > 0 && <span className="muted">Falta decidir {faltam} equipamento(s).</span>}
+      </div>
+    </Modal>
+  )
+}
+
 export default function PainelSuporte({ irPara }) {
   const { dados, user, recarregar } = useApp()
   const [aberto, setAberto] = useState(null)
   const [sc, setSc] = useState(null)
   const [loteAberto, setLoteAberto] = useState(null)
+  const [tratar, setTratar] = useState(null)
   const [filtro, setFiltro] = useState('abertos')
   const [busca, setBusca] = useState('')
   const lim = dados.cfg.dias_alerta_parado
@@ -42,11 +98,11 @@ export default function PainelSuporte({ irPara }) {
   const scAbertos = dados.semConhecimento.filter((s) => s.status === 'Aberto').sort((a, b) => b.bipado_em.localeCompare(a.bipado_em))
   const parados = dados.pedidos.filter((p) => p.status === 'Pendente de chegada' && diasParado(p) > lim)
   const concluidos = dados.pedidos.filter((p) => p.status === 'Análise concluída').sort((a, b) => String(b.concluido_em).localeCompare(String(a.concluido_em)))
-  const abertos = dados.pedidos.filter((p) => p.status !== 'Análise concluída')
+  const abertos = dados.pedidos.filter((p) => p.status !== 'Finalizado')
 
   const b = busca.trim().toLowerCase()
   const lista = dados.pedidos.filter((p) =>
-    (filtro === 'todos' || (filtro === 'abertos' ? p.status !== 'Análise concluída' : p.status === filtro)) &&
+    (filtro === 'todos' || (filtro === 'abertos' ? p.status !== 'Finalizado' : p.status === filtro)) &&
     (!b || p.numero.toLowerCase().includes(b) || p.cliente.toLowerCase().includes(b) ||
       dados.pecas.some((x) => x.pedido_id === p.id && x.serial.toLowerCase().includes(b))))
 
@@ -57,7 +113,7 @@ export default function PainelSuporte({ irPara }) {
           <div className="det">{abertos.reduce((s, p) => s + p.qtd_esperada - p.qtd_recebida, 0)} peças ainda não chegaram</div></div>
         <div className="kpi"><div className="rot">Aguardando chegada</div><div className="val">{dados.pedidos.filter((p) => p.status === 'Pendente de chegada').length}</div>
           <div className="det">{parados.length} parado(s) há mais de {lim} dias</div></div>
-        <div className="kpi"><div className="rot">Análises concluídas</div><div className="val">{concluidos.length}</div>
+        <div className="kpi"><div className="rot">Aguardando sua tratativa</div><div className="val" style={{ color: concluidos.length ? 'var(--warn)' : undefined }}>{concluidos.length}</div>
           <div className="det">com laudo anexado</div></div>
         <div className="kpi"><div className="rot">Sem conhecimento</div><div className="val" style={{ color: scAbertos.length + lotesAguardando.length ? 'var(--bad)' : undefined }}>{scAbertos.length + lotesAguardando.length}</div>
           <div className="det">{scAbertos.length} peça(s) avulsa(s) · {lotesAguardando.length} recebimento(s) sem pedido</div></div>
@@ -91,12 +147,12 @@ export default function PainelSuporte({ irPara }) {
 
       <div className="card">
         <div className="linha-titulo">
-          <h2>Análise concluída <small>· para dar andamento com o cliente</small></h2>
+          <h2>Tratativa com o cliente <small>· análise concluída: decida com o cliente o que acontece com cada peça</small></h2>
         </div>
-        {!concluidos.length ? <div className="vazio">Nenhuma análise concluída ainda.</div> : (
+        {!concluidos.length ? <div className="vazio">Nenhum pedido aguardando tratativa.</div> : (
           <div className="tabela-rolagem" style={{ maxHeight: 300 }}>
             <table>
-              <thead><tr><th>Pedido</th><th>Cliente</th><th>Concluído em</th><th>Analista</th><th className="num">Boas</th><th className="num">Ruins</th><th>Laudo</th></tr></thead>
+              <thead><tr><th>Pedido</th><th>Cliente</th><th>Concluído em</th><th>Analista</th><th className="num">Boas</th><th className="num">Com defeito</th><th>Laudo</th><th>Parado</th><th></th></tr></thead>
               <tbody>
                 {concluidos.map((p) => {
                   const ps = dados.pecas.filter((x) => x.pedido_id === p.id)
@@ -108,6 +164,8 @@ export default function PainelSuporte({ irPara }) {
                       <td>{p.laudo_path
                         ? <button className="btn peq laranja" onClick={(e) => { e.stopPropagation(); abrirLaudo(p.laudo_path, p.numero, p.id) }}>📄 Ver laudo</button>
                         : <button className="btn peq" onClick={async (e) => { e.stopPropagation(); const b = await gerarLaudo(user, p.id); recarregar(); mostrarLaudo(b, p.numero, p.id) }}>Gerar laudo</button>}</td>
+                      <td><DiasParado pedido={p} limite={lim} /></td>
+                      <td><button className="btn peq primario" onClick={(e) => { e.stopPropagation(); setTratar(p) }}>Registrar tratativa</button></td>
                     </tr>
                   )
                 })}
@@ -141,7 +199,7 @@ export default function PainelSuporte({ irPara }) {
             <input type="text" placeholder="Buscar pedido, cliente ou ID…" value={busca} onChange={(e) => setBusca(e.target.value)} style={{ width: 260 }} />
             <select value={filtro} onChange={(e) => setFiltro(e.target.value)} style={{ width: 200 }}>
               <option value="abertos">Em aberto</option><option value="todos">Todos</option>
-              {STATUS.map((s) => <option key={s}>{s}</option>)}
+              {STATUS.map((s) => <option key={s} value={s}>{ETAPA[s] ? `${s} · ${ETAPA[s]}` : s}</option>)}
             </select>
             <button className="btn laranja" onClick={() => irPara('abrir')}>+ Abrir pedido</button>
           </div>
@@ -164,6 +222,7 @@ export default function PainelSuporte({ irPara }) {
       </div>
       {aberto && <DetalhePedido pedido={aberto} onClose={() => setAberto(null)} />}
       {sc && <ResolverSC reg={sc} onClose={() => setSc(null)} />}
+      {tratar && <Tratativa pedido={tratar} onClose={() => setTratar(null)} />}
       {loteAberto && <DetalheLoteSc lote={loteAberto} onClose={() => setLoteAberto(null)} />}
     </>
   )

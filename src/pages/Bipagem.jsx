@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { useApp } from '../contexto.jsx'
 import { Badge } from '../componentes.jsx'
 import { biparPeca, cancelarLoteSc, removerPecaBipada, concluirLoteSc, concluirRecebimento, definirModelo, definirModeloLote, incluirListaNoLoteSc, incluirNoLoteSc, incluirNoPedidoSemIds, registrarSemConhecimento } from '../lib/api.js'
-import { MODELOS, NAO_IDENTIFICADO, aguardandoIds, fmtData, fmtDataHora, parseIds, separarLeitura, textoEsperada, totaisPorModelo } from '../lib/regras.js'
+import { MODELOS, NAO_IDENTIFICADO, aguardandoIds, analiseFechada, fmtData, fmtDataHora, parseIds, separarLeitura, textoEsperada, totaisPorModelo } from '../lib/regras.js'
 import { NovoLoteSc } from './LotesSc.jsx'
 import { avisar, confirmar, guardar } from '../lib/dialogos.js'
 
@@ -133,7 +133,7 @@ export default function Bipagem({ irPara }) {
   const faltam = pecasFoco.filter((p) => p.status === 'Esperada')
   const semIds = foco && aguardandoIds(foco)
   // Pedidos abertos cujos IDs o laboratório vai identificar ao abrir a caixa
-  const aguardando = dados.pedidos.filter((p) => aguardandoIds(p) && p.status !== 'Análise concluída')
+  const aguardando = dados.pedidos.filter((p) => aguardandoIds(p) && !analiseFechada(p))
   const focoLote = dados.lotesSc.find((l) => l.id === focoLoteId && l.status === 'Recebendo')
   const pecasLote = focoLote ? dados.pecas.filter((p) => p.lote_sc_id === focoLote.id && !p.pedido_id) : []
   const lotesRecebendo = dados.lotesSc.filter((l) => l.status === 'Recebendo')

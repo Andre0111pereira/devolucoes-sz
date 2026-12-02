@@ -1,12 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { useApp } from '../contexto.jsx'
-import { STATUS, diasEntre, diasParado, fmtData, textoEsperada } from '../lib/regras.js'
+import { analiseFechada, diasEntre, diasParado, fmtData, textoEsperada } from '../lib/regras.js'
 
 // Painel para a TV do laboratório: visão do dia, alertas e fila de pedidos por etapa.
 // Feito para ser lido de longe; as colunas rolam sozinhas quando não cabem na tela.
 
-const COR = { 'Pendente de chegada': '#e0a43a', 'Recebido parcial': '#4f8fe0', Recebido: '#2fb3a6', 'Em análise': '#9b7bf0', 'Análise concluída': '#3ccf7a' }
-const TITULO = { 'Pendente de chegada': 'Aguardando chegada', 'Recebido parcial': 'Recebido parcial', Recebido: 'Recebido · na fila', 'Em análise': 'Em análise', 'Análise concluída': 'Concluídos (7 dias)' }
+const COR = { 'Pendente de chegada': '#e0a43a', 'Recebido parcial': '#4f8fe0', Recebido: '#2fb3a6', 'Em análise': '#9b7bf0', 'Análise concluída': '#3ccf7a', 'Aguardando destinação': '#ff9f43' }
+const TITULO = { 'Pendente de chegada': 'Aguardando chegada', 'Recebido parcial': 'Recebido parcial', Recebido: 'Recebido · na fila', 'Em análise': 'Em análise', 'Análise concluída': 'Com o Suporte · tratativa', 'Aguardando destinação': 'Destinação final' }
+const COLUNAS = Object.keys(TITULO)
 const ehHoje = (d) => d && new Date(d).toDateString() === new Date().toDateString()
 
 // Coluna que rola devagar quando os cartões não cabem (TV não tem mouse).
@@ -30,15 +31,16 @@ function ListaRolante({ children }) {
 
 function Cartao({ p, pecas, s, lim }) {
   const d = diasParado(p)
-  const atrasado = s !== 'Análise concluída' && d > lim
-  const nivel = s === 'Análise concluída' ? 'ok' : atrasado ? 'bad' : d >= Math.max(2, Math.ceil(lim / 2)) ? 'warn' : 'ok'
+  const fechada = analiseFechada(p)
+  const atrasado = d > lim
+  const nivel = atrasado ? 'bad' : d >= Math.max(2, Math.ceil(lim / 2)) ? 'warn' : 'ok'
   const recebidas = pecas.filter((x) => x.status !== 'Esperada').length
   const analisadas = pecas.filter((x) => x.status === 'Boa' || x.status === 'Ruim').length
   const boas = pecas.filter((x) => x.status === 'Boa').length
   const ruins = pecas.filter((x) => x.status === 'Ruim').length
   let barra = null
   if (s === 'Em análise') barra = { rot: 'analisadas', v: analisadas, t: Math.max(recebidas, 1), txt: `${analisadas}/${recebidas}` }
-  else if (s !== 'Análise concluída') barra = { rot: 'recebidas', v: p.qtd_recebida, t: Math.max(Number(p.qtd_esperada) || Number(p.qtd_estimada) || 1, 1), txt: `${p.qtd_recebida}/${textoEsperada(p)}` }
+  else if (!fechada) barra = { rot: 'recebidas', v: p.qtd_recebida, t: Math.max(Number(p.qtd_esperada) || Number(p.qtd_estimada) || 1, 1), txt: `${p.qtd_recebida}/${textoEsperada(p)}` }
   return (
     <div className={'tv2-card' + (atrasado ? ' atrasado' : '')} style={{ '--cor': COR[s] }}>
       <div className="tv2-card-topo">
@@ -52,11 +54,11 @@ function Cartao({ p, pecas, s, lim }) {
           <span><b>{barra.txt}</b> {barra.rot}</span>
         </div>
       )}
-      {s === 'Análise concluída' && (
-        <div className="tv2-resultado"><b>{fmtData(p.concluido_em)}</b> · <span className="ok">{boas} sem anomalia</span>{ruins > 0 && <> · <span className="bad">{ruins} com defeito</span></>}</div>
+      {fechada && (
+        <div className="tv2-resultado"><b>laudo {fmtData(p.concluido_em)}</b> · <span className="ok">{boas} sem anomalia</span>{ruins > 0 && <> · <span className="bad">{ruins} com defeito</span></>}</div>
       )}
       <div className="tv2-rodape">
-        {s !== 'Análise concluída' && <span className={'tv2-dias ' + nivel}>{atrasado ? '⚠ ' : ''}{d === 0 ? 'hoje' : `${d} ${d === 1 ? 'dia' : 'dias'}`}</span>}
+        {<span className={'tv2-dias ' + nivel}>{atrasado ? '⚠ ' : ''}{d === 0 ? 'hoje' : `${d} ${d === 1 ? 'dia' : 'dias'}`}</span>}
         {p.ids_na_chegada && !p.recebimento_fechado && <span className="tv2-flag">IDs na chegada</span>}
         {p.lote_sc_id && <span className="tv2-flag">veio sem pedido</span>}
         {(p.anexos || []).some((a) => a.tipo?.startsWith('video/')) && <span className="tv2-flag">🎬 vídeo</span>}
@@ -81,15 +83,15 @@ export default function PainelTV({ sair }) {
   const lim = dados.cfg.dias_alerta_parado
   const pecasDe = {}
   for (const x of dados.pecas) if (x.pedido_id) (pecasDe[x.pedido_id] ||= []).push(x)
-  const abertos = dados.pedidos.filter((p) => p.status !== 'Análise concluída')
+  const abertos = dados.pedidos.filter((p) => p.status !== 'Finalizado')
 
   // indicadores do dia
   const aCaminho = abertos.reduce((s, p) => s + Math.max(0, (Number(p.qtd_esperada) || 0) - (Number(p.qtd_recebida) || 0)), 0)
   const naBancada = dados.pecas.filter((x) => x.status === 'Recebida' && x.pedido_id && abertos.some((p) => p.id === x.pedido_id))
   const pedidosBancada = new Set(naBancada.map((x) => x.pedido_id)).size
   const analisadasHoje = dados.pecas.filter((x) => (x.status === 'Boa' || x.status === 'Ruim') && ehHoje(x.analisado_em))
-  const laudosHoje = dados.pedidos.filter((p) => p.status === 'Análise concluída' && ehHoje(p.concluido_em)).length
-  const laudos7 = dados.pedidos.filter((p) => p.status === 'Análise concluída' && diasEntre(p.concluido_em) <= 7).length
+  const laudosHoje = dados.pedidos.filter((p) => analiseFechada(p) && ehHoje(p.concluido_em)).length
+  const laudos7 = dados.pedidos.filter((p) => analiseFechada(p) && diasEntre(p.concluido_em) <= 7).length
   const atrasados = abertos.filter((p) => diasParado(p) > lim)
   const semPedido = dados.lotesSc.filter((l) => l.status === 'Recebendo' || l.status === 'Aguardando Suporte')
   const semConhec = dados.semConhecimento.filter((x) => x.status === 'Aberto')
@@ -135,10 +137,9 @@ export default function PainelTV({ sair }) {
       </section>
 
       <section className="tv2-colunas">
-        {STATUS.map((s) => {
+        {COLUNAS.map((s) => {
           let lista = dados.pedidos.filter((p) => p.status === s)
-          if (s === 'Análise concluída') lista = lista.filter((p) => diasEntre(p.concluido_em) <= 7).sort((a, b) => String(b.concluido_em).localeCompare(String(a.concluido_em)))
-          else lista.sort((a, b) => diasParado(b) - diasParado(a))
+          lista.sort((a, b) => diasParado(b) - diasParado(a))
           const pecasCol = lista.reduce((n, p) => n + (s === 'Pendente de chegada' ? Number(p.qtd_esperada) || 0 : Number(p.qtd_recebida) || 0), 0)
           return (
             <div key={s} className="tv2-col" style={{ '--cor': COR[s] }}>

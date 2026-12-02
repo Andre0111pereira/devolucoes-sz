@@ -50,7 +50,7 @@ create table if not exists public.pedidos (
   cliente text not null,
   retornavel boolean not null default true,
   status text not null default 'Pendente de chegada'
-    check (status in ('Pendente de chegada','Recebido parcial','Recebido','Em análise','Análise concluída')),
+    check (status in ('Pendente de chegada','Recebido parcial','Recebido','Em análise','Análise concluída','Aguardando destinação','Finalizado')),
   qtd_esperada int not null default 0,
   qtd_recebida int not null default 0,
   observacao text,
@@ -190,6 +190,20 @@ alter table public.pedidos add column if not exists processo_externo text;
 alter table public.pecas add column if not exists lote_sc_id uuid references public.lotes_sc(id);
 alter table public.pecas add column if not exists ultima_comunicacao timestamptz;
 alter table public.pecas add column if not exists parecer text;
+-- Depois da análise: tratativa do Suporte com o cliente e destinação final pelo laboratório
+alter table public.pedidos drop constraint if exists pedidos_status_check;
+alter table public.pedidos add constraint pedidos_status_check
+  check (status in ('Pendente de chegada','Recebido parcial','Recebido','Em análise','Análise concluída','Aguardando destinação','Finalizado'));
+alter table public.pedidos add column if not exists tratativa_em timestamptz;
+alter table public.pedidos add column if not exists tratativa_por_nome text;
+alter table public.pedidos add column if not exists tratativa_obs text;
+alter table public.pedidos add column if not exists finalizado_em timestamptz;
+alter table public.pedidos add column if not exists finalizado_por_nome text;
+alter table public.pecas add column if not exists fotos jsonb not null default '[]'::jsonb;  -- várias fotos da peça
+alter table public.pecas add column if not exists tratativa text;          -- decisão do Suporte com o cliente
+alter table public.pecas add column if not exists destino_final text;      -- estoque, devolver ao cliente, descarte, Suntech
+alter table public.pecas add column if not exists destino_em timestamptz;
+alter table public.pecas add column if not exists destino_por_nome text;
 
 create index if not exists pecas_serial_idx on public.pecas(serial);
 create index if not exists pecas_pedido_idx on public.pecas(pedido_id);

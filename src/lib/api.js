@@ -1,6 +1,6 @@
 // Operações do sistema (usadas pelas telas). Toda ação relevante gera registro de auditoria.
 import { backend as db } from './backend.js'
-import { CAMPOS_ATENDIMENTO, calcularStatus, fmtData, modeloPorId, reduzirImagem, verificarGarantia, NAO_IDENTIFICADO } from './regras.js'
+import { CAMPOS_ATENDIMENTO, DESTINOS_FINAIS, analiseFechada, calcularStatus, fotosDe, fmtData, modeloPorId, reduzirImagem, verificarGarantia, NAO_IDENTIFICADO } from './regras.js'
 import { gerarLaudoPdf } from './laudo.js'
 
 const agora = () => new Date().toISOString()
@@ -180,7 +180,7 @@ export async function biparPeca(user, serialBruto, pedidoFocoId, loteFocoId) {
   const todas = await db.list('pecas', { serial })
   const pedidosIds = [...new Set(todas.map((p) => p.pedido_id).filter(Boolean))]
   const pedidos = pedidosIds.length ? await db.list('pedidos', { id: pedidosIds }) : []
-  const abertos = new Set(pedidos.filter((p) => p.status !== 'Análise concluída').map((p) => p.id))
+  const abertos = new Set(pedidos.filter((p) => !analiseFechada(p)).map((p) => p.id))
 
   const esperadas = todas.filter((p) => p.status === 'Esperada' && abertos.has(p.pedido_id))
   const alvo = esperadas.find((p) => p.pedido_id === pedidoFocoId) || esperadas[0]
@@ -219,7 +219,7 @@ export async function biparPeca(user, serialBruto, pedidoFocoId, loteFocoId) {
   // Pedido em foco aguardando IDs: a peça entra direto nele.
   if (pedidoFocoId) {
     const [foco] = await db.list('pedidos', { id: pedidoFocoId })
-    if (foco && foco.ids_na_chegada && !foco.recebimento_fechado && foco.status !== 'Análise concluída') {
+    if (foco && foco.ids_na_chegada && !foco.recebimento_fechado && !analiseFechada(foco)) {
       const r = await incluirPecaNoPedido(user, serial, foco)
       return { tipo: 'ok', adicionada: true, serial, ...r, historico: await historicoSerial(serial, r.peca.id) }
     }
@@ -237,7 +237,7 @@ export async function biparPeca(user, serialBruto, pedidoFocoId, loteFocoId) {
 // Pedidos abertos cujos IDs serão identificados na chegada.
 export async function pedidosAguardandoIds() {
   const lista = await db.list('pedidos', { ids_na_chegada: true })
-  return lista.filter((p) => !p.recebimento_fechado && p.status !== 'Análise concluída')
+  return lista.filter((p) => !p.recebimento_fechado && !analiseFechada(p))
     .sort((a, b) => String(a.criado_em).localeCompare(String(b.criado_em)))
 }
 
@@ -317,7 +317,7 @@ export async function incluirListaNoLoteSc(user, loteId, seriais) {
   const existentes = seriais.length ? await db.list('pecas', { serial: seriais }) : []
   const pedidosIds = [...new Set(existentes.map((p) => p.pedido_id).filter(Boolean))]
   const pedidos = pedidosIds.length ? await db.list('pedidos', { id: pedidosIds }) : []
-  const abertos = new Map(pedidos.filter((p) => p.status !== 'Análise concluída').map((p) => [p.id, p]))
+  const abertos = new Map(pedidos.filter((p) => !analiseFechada(p)).map((p) => [p.id, p]))
   const lotesAbertos = new Set((await lotesScAbertos(true)).map((l) => l.id))
   const cfg = await lerConfig()
   let dias = cfg.garantia_padrao_dias
@@ -407,7 +407,7 @@ export async function removerPecaBipada(user, peca) {
     return
   }
   const [pedido] = await db.list('pedidos', { id: peca.pedido_id })
-  if (!pedido || pedido.status === 'Análise concluída') throw new Error('O pedido já foi concluído.')
+  if (!pedido || analiseFechada(pedido)) throw new Error('O pedido já foi concluído.')
   if (pedido.ids_na_chegada && !pedido.recebimento_fechado) {
     await db.remove('pecas', peca.id)
     await auditar(user, `Removeu ${peca.serial} do pedido ${pedido.numero}`, 'peca', peca.id)
@@ -449,7 +449,7 @@ export async function resolverSemConhecimento(user, id, { cliente, destino }) {
 // ---------------- Análise ----------------
 export async function marcarBoas(user, pedidoId, pecaIds) {
   await db.updateMany('pecas', pecaIds, {
-    status: 'Boa', problema: null, foto_path: null, destinacao: 'Boa – reutilização (retorno ao estoque)', deposito: 'ALMOX-MATRIZ',
+    status: 'Boa', problema: null, foto_path: null, fotos: [],
     analisado_em: agora(), analisado_por_nome: user.nome,
   })
   await recalcularPedido(pedidoId)
@@ -465,27 +465,63 @@ export async function salvarDadosAnalise(user, peca, campos) {
   await auditar(user, `Atualizou dados da análise de ${peca.serial}`, 'peca', peca.id, patch)
 }
 
-export async function registrarRuim(user, peca, { problema, destinacao, deposito, foto, parecer, ultima_comunicacao }) {
-  let foto_path = peca.foto_path || null
-  if (foto) {
-    const blob = await reduzirImagem(foto)
-    foto_path = await db.upload(`fotos/${peca.pedido_id}/${peca.serial}-${Date.now()}.jpg`, blob, 'image/jpeg')
+// Peça com defeito: diagnóstico, várias fotos, observação técnica e última comunicação.
+// O destino físico (estoque, cliente, descarte…) é dado depois, na destinação final.
+export async function registrarRuim(user, peca, { problema, fotosManter = [], fotosNovas = [], parecer, ultima_comunicacao }) {
+  const fotos = [...fotosManter]
+  let i = 0
+  for (const f of fotosNovas) {
+    const blob = await reduzirImagem(f)
+    fotos.push(await db.upload(`fotos/${peca.pedido_id}/${peca.serial}-${Date.now()}-${i++}.jpg`, blob, 'image/jpeg'))
   }
-  await db.update('pecas', peca.id, { status: 'Ruim', problema, destinacao, deposito, foto_path, analisado_em: agora(), analisado_por_nome: user.nome,
+  await db.update('pecas', peca.id, { status: 'Ruim', problema, fotos, foto_path: fotos[0] || null, analisado_em: agora(), analisado_por_nome: user.nome,
     parecer: parecer?.trim() || null, ultima_comunicacao: ultima_comunicacao || null })
   await recalcularPedido(peca.pedido_id)
-  await auditar(user, `Registrou ${peca.serial} como ruim`, 'peca', peca.id, { problema, destinacao, deposito })
+  await auditar(user, `Registrou ${peca.serial} como ruim`, 'peca', peca.id, { problema, fotos: fotos.length })
 }
 
 export async function desfazerAnalise(user, peca) {
-  await db.update('pecas', peca.id, { status: 'Recebida', problema: null, destinacao: null, deposito: null, foto_path: null, analisado_em: null, analisado_por_nome: null })
+  await db.update('pecas', peca.id, { status: 'Recebida', problema: null, destinacao: null, deposito: null, foto_path: null, fotos: [], analisado_em: null, analisado_por_nome: null })
   await recalcularPedido(peca.pedido_id)
   await auditar(user, `Desfez a análise de ${peca.serial}`, 'peca', peca.id)
 }
 
+// ---------------- Depois da análise ----------------
+// 1) Suporte fecha a tratativa com o cliente, peça por peça, e devolve ao laboratório.
+export async function registrarTratativa(user, pedidoId, { decisoes, obs }) {
+  const [pedido] = await db.list('pedidos', { id: pedidoId })
+  if (pedido?.status !== 'Análise concluída') throw new Error('Este pedido não está aguardando a tratativa do Suporte.')
+  const porDecisao = {}
+  for (const [id, d] of Object.entries(decisoes)) (porDecisao[d] ||= []).push(id)
+  for (const [d, ids] of Object.entries(porDecisao)) await db.updateMany('pecas', ids, { tratativa: d })
+  await db.update('pedidos', pedidoId, { status: 'Aguardando destinação', tratativa_em: agora(), tratativa_por_nome: user.nome, tratativa_obs: obs?.trim() || null })
+  await auditar(user, `Finalizou a tratativa de ${pedido.numero} com o cliente`, 'pedido', pedidoId, { decisoes: porDecisao, obs })
+}
+
+// 2) Laboratório dá o destino físico de cada peça e finaliza o pedido.
+export async function concluirDestinacao(user, pedidoId, { destinos }) {
+  const [pedido] = await db.list('pedidos', { id: pedidoId })
+  if (pedido?.status !== 'Aguardando destinação') throw new Error('Este pedido não está aguardando a destinação final.')
+  const porDestino = {}
+  for (const [id, d] of Object.entries(destinos)) (porDestino[d] ||= []).push(id)
+  for (const [d, ids] of Object.entries(porDestino)) {
+    const def = DESTINOS_FINAIS.find((x) => x.nome === d)
+    await db.updateMany('pecas', ids, { destino_final: d, destinacao: d, deposito: def?.deposito || null, destino_em: agora(), destino_por_nome: user.nome })
+  }
+  await db.update('pedidos', pedidoId, { status: 'Finalizado', finalizado_em: agora(), finalizado_por_nome: user.nome })
+  await auditar(user, `Deu o destino final e finalizou ${pedido.numero}`, 'pedido', pedidoId, { destinos: porDestino })
+}
+
+// Volta um passo (ex.: o Suporte errou a decisão): destinação → tratativa.
+export async function voltarParaTratativa(user, pedidoId) {
+  const [pedido] = await db.list('pedidos', { id: pedidoId })
+  await db.update('pedidos', pedidoId, { status: 'Análise concluída', tratativa_em: null })
+  await auditar(user, `Devolveu ${pedido.numero} para a tratativa do Suporte`, 'pedido', pedidoId)
+}
+
 // Versão do layout do laudo. Ao mudar o layout, aumente este número: os laudos guardados
 // em formato antigo são refeitos automaticamente quando alguém abre.
-export const FORMATO_LAUDO = 7
+export const FORMATO_LAUDO = 8
 
 // Monta o PDF. O laudo guardado (que pode ir ao cliente) é a versão sem destinação;
 // a versão interna, com destinação e depósito, é gerada na hora quando alguém pede.
@@ -494,7 +530,7 @@ async function montarLaudo(pedidoId, analista, interno) {
   const pecas = await db.list('pecas', { pedido_id: pedidoId })
   const ruins = pecas.filter((p) => p.status === 'Ruim').sort((a, b) => a.serial.localeCompare(b.serial))
   const fotos = {}
-  for (const p of ruins) if (p.foto_path) fotos[p.id] = await db.url(p.foto_path)
+  for (const p of pecas) { const lista = fotosDe(p); if (lista.length) fotos[p.id] = await Promise.all(lista.map((f) => db.url(f))) }
   // Nome que assina o laudo: o definido em Configurações (ex.: a analista responsável); senão, o perfil que concluiu.
   const cfg = await lerConfig()
   const blob = await gerarLaudoPdf({ pedido, pecas, ruins, fotos, analista: cfg.analista_laudo || analista || pedido.analista_nome, interno })
@@ -512,7 +548,7 @@ export async function concluirAnalise(user, pedidoId) {
   await auditar(user, `Concluiu a análise de ${pedido.numero}`, 'pedido', pedidoId, { boas: pecas.filter((p) => p.status === 'Boa').length, ruins: ruins.length })
   avisarSuporte(`Análise concluída: ${pedido.numero}`,
     `A análise do pedido ${pedido.numero} (${pedido.cliente}) foi concluída por ${user.nome}.\n` +
-    `Peças boas: ${pecas.filter((p) => p.status === 'Boa').length} · Peças ruins: ${ruins.length}.\nO laudo está anexado no Painel do Suporte.`)
+    `Peças boas: ${pecas.filter((p) => p.status === 'Boa').length} · Peças ruins: ${ruins.length}.\nO laudo está no Painel do Suporte. Registre a tratativa com o cliente para o Laboratório dar o destino das peças.`)
   return { pedido: atualizado, blob }
 }
 
@@ -535,6 +571,7 @@ export async function laudoAtualizado(user, pedidoId) {
 
 export async function reabrirAnalise(user, pedidoId) {
   const [pedido] = await db.list('pedidos', { id: pedidoId })
+  if (pedido.status !== 'Análise concluída') throw new Error('Só dá para reabrir a análise antes da tratativa do Suporte.')
   await db.update('pedidos', pedidoId, { status: 'Em análise', concluido_em: null })
   await recalcularPedido(pedidoId)
   await auditar(user, `Reabriu a análise de ${pedido.numero}`, 'pedido', pedidoId)

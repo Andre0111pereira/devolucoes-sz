@@ -80,7 +80,7 @@ export default function Indicadores() {
     }))),
     analises: () => baixarCsv(`analises_${sufixo}.csv`, f.pecas.filter((p) => p.analisado_em).map((p) => ({
       ID: p.serial, Modelo: p.modelo, Pedido: pedNum[p.pedido_id]?.numero, Cliente: pedNum[p.pedido_id]?.cliente, Resultado: p.status,
-      Problema_reportado: p.problema_reportado || '', Problema_identificado: p.problema || '', Destinacao: p.destinacao || '', Deposito: p.deposito || '', Garantia: p.garantia || '',
+      Problema_reportado: p.problema_reportado || '', Problema_identificado: p.problema || '', Tratativa: p.tratativa || '', Destinacao: p.destino_final || p.destinacao || '', Deposito: p.deposito || '', Garantia: p.garantia || '',
       Analisada_em: fmtDataHora(p.analisado_em), Analisada_por: p.analisado_por_nome || '', Suntech: p.suntech_resultado || '',
     }))),
     indicadores: () => baixarCsv(`indicadores_${sufixo}.csv`, [
