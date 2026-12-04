@@ -19,6 +19,12 @@ function bipe(ok) {
 // Aviso quando o ID bipado é uma pendência de devolução de assistência (pedido AS).
 function AvisoPendencia({ p }) {
   if (!p) return null
+  if (p.retorno && !p.devolvido_em) return (
+    <div className="alerta info" style={{ marginTop: 10, display: 'block', fontSize: 15 }}>
+      <div><b>ℹ ID de assistência que já tinha voltado</b> · {p.retorno}{p.conta_atual && ` (${p.conta_atual})`}</div>
+      <div className="muted" style={{ fontSize: 13, marginTop: 2 }}>Pedido <span className="mono">{p.pedido_as || '—'}</span> · cliente {p.cliente || '—'}. Não é pendência.</div>
+    </div>
+  )
   const ja = p.devolvido_em && !p.baixada_agora
   return (
     <div className={'alerta ' + (ja ? 'warn' : 'ok')} style={{ marginTop: 10, display: 'block', fontSize: 15 }}>

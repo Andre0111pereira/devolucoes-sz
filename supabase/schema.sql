@@ -412,6 +412,9 @@ create table if not exists public.pendencias_assist (
   devolvido_por_nome text,
   devolvido_ref text                 -- pedido de devolução / recebimento em que foi bipado
 );
+-- Já voltou antes do sistema (cruzamento com o Sitallcom): 'Na conta Santos e Zanon' ou 'Reutilizado em outro cliente'.
+-- Vazio = pendência em aberto (faltando voltar).
+alter table public.pendencias_assist add column if not exists retorno text;
 
 alter table public.pendencias_assist enable row level security;
 

@@ -24,14 +24,14 @@ export function lerPendencias(texto) {
   const temCab = cab.some((c) => /^(id|serial)$/.test(c))
   const col = (re, padrao) => { const i = cab.findIndex((c) => re.test(c)); return temCab ? i : padrao }
   const C = { serial: col(/^(id|serial)$/, 0), pedido: col(/pedido/, 1), cliente: col(/cliente/, 2), data: col(/data/, 3),
-    situacao: col(/situa/, 4), conta: col(/conta/, 5), comercial: col(/comercial/, 6) }
+    situacao: col(/situa/, 4), conta: col(/conta/, 5), comercial: col(/comercial/, 6), retorno: col(/retorno/, 7) }
   const ok = [], erros = [], vistos = new Map()
   for (const l of temCab ? linhas.slice(1) : linhas) {
     const p = partes(l)
     const serial = String(p[C.serial] || '').replace(/\D/g, '')
     if (serial.length < 7) { erros.push(l); continue }
     const v = (k) => (C[k] >= 0 ? p[C[k]] || null : null)
-    const reg = { serial, pedido_as: v('pedido'), cliente: v('cliente'), data_pedido: dataIso(v('data')), situacao: v('situacao'), conta_atual: v('conta'), comercial: v('comercial') }
+    const reg = { serial, pedido_as: v('pedido'), cliente: v('cliente'), data_pedido: dataIso(v('data')), situacao: v('situacao'), conta_atual: v('conta'), comercial: v('comercial'), retorno: v('retorno') }
     // o mesmo ID em mais de um pedido: junta os pedidos numa linha só
     if (vistos.has(serial)) { const a = vistos.get(serial); if (reg.pedido_as && !String(a.pedido_as).includes(reg.pedido_as)) a.pedido_as += ' / ' + reg.pedido_as; continue }
     vistos.set(serial, reg); ok.push(reg)
@@ -55,7 +55,8 @@ export default function Pendencias() {
 
   const carregar = async () => {
     const r = await listarPendencias()
-    if (r?.erro) { setErro(r.erro); setLista([]) } else { setErro(''); setLista(r) }
+    // Os que já voltaram antes do sistema ficam na aba "Já voltaram".
+    if (r?.erro) { setErro(r.erro); setLista([]) } else { setErro(''); setLista(r.filter((p) => !p.retorno)) }
   }
   useEffect(() => { carregar(); const t = setInterval(carregar, 30000); return () => clearInterval(t) }, [])
 
@@ -146,11 +147,11 @@ export default function Pendencias() {
       {gestao && (
         <div className="card">
           <h2>Importar lista de pendências <small>· Gestão</small></h2>
-          <p className="muted">Abra o CSV gerado do cruzamento (planilha de Pedidos × Sitallcom) ou cole as linhas no formato <span className="mono">ID;Pedido AS;Cliente;Data do pedido;Situação;Conta atual;Comercial</span>. As baixas já feitas são mantidas.</p>
+          <p className="muted">Abra o CSV gerado do cruzamento (planilha de Pedidos × Sitallcom) ou cole as linhas no formato <span className="mono">ID;Pedido AS;Cliente;Data do pedido;Situação;Conta atual;Comercial;Retorno</span>. A coluna Retorno é opcional: preenchida (ex.: Na conta Santos e Zanon), o ID vai para a aba Já voltaram. As baixas já feitas são mantidas.</p>
           <textarea className="mono" value={txt} onChange={(e) => setTxt(e.target.value)} placeholder={'ID;Pedido AS;Cliente;Data do pedido;Situação;Conta atual;Comercial\n2010036894;2291-06112025-AS1;CLIENTE X;06/11/2025;Ativo na conta do cliente;CLIENTE X;FULANO'} />
           <div className="chips" style={{ marginTop: 10, alignItems: 'center' }}>
             <label className="btn">Abrir arquivo CSV…<input type="file" accept=".csv,.txt" hidden onChange={async (e) => { const f = e.target.files[0]; if (f) setTxt(await f.text()); e.target.value = '' }} /></label>
-            <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}><input type="checkbox" checked={substituir} onChange={(e) => setSubstituir(e.target.checked)} /> Substituir a lista (remove pendências em aberto que não estão no arquivo)</label>
+            <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}><input type="checkbox" checked={substituir} onChange={(e) => setSubstituir(e.target.checked)} /> Substituir a lista (remove pendências em aberto que não estão no arquivo; não mexe nas que já voltaram)</label>
             <button className="btn primario" disabled={!txt.trim()} onClick={async () => {
               const r = lerPendencias(txt)
               if (!r.ok.length) return setResImp(r)

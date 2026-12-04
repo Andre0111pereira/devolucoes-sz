@@ -182,7 +182,7 @@ export async function biparPeca(user, serialBruto, pedidoFocoId, loteFocoId) {
   const pend = await pendenciaDoSerial(r.serial)
   if (pend) {
     r.pendencia = pend
-    if (!pend.devolvido_em) { // a peça chegou fisicamente: a pendência está resolvida
+    if (!pend.devolvido_em && !pend.retorno) { // a peça chegou fisicamente: a pendência está resolvida
       const ref = r.pedido?.numero || r.lote?.numero || (r.tipo === 'sem_conhecimento' ? 'Sem conhecimento' : 'Bipagem')
       try {
         await db.update('pendencias_assist', pend.id, { devolvido_em: agora(), devolvido_por_nome: user.nome, devolvido_ref: ref })
@@ -654,15 +654,16 @@ export async function importarPendencias(user, linhas, substituir) {
   if (substituir) {
     const novos = new Set(linhas.map((l) => l.serial))
     const antigas = await db.list('pendencias_assist')
-    for (const a of antigas) if (!a.devolvido_em && !novos.has(a.serial)) await db.remove('pendencias_assist', a.id)
+    for (const a of antigas) if (!a.devolvido_em && !a.retorno && !novos.has(a.serial)) await db.remove('pendencias_assist', a.id)
   }
   // Não apaga a baixa de quem já voltou: só atualiza os dados do pedido.
   await db.upsert('pendencias_assist', linhas.map((l) => ({ ...l, importado_em: agora() })), 'serial')
-  await auditar(user, `Importou ${linhas.length} pendência(s) de devolução de assistência${substituir ? ' (lista substituída)' : ''}`, 'pendencias_assist')
+  const voltaram = linhas.filter((l) => l.retorno).length
+  await auditar(user, `Importou ${linhas.length - voltaram} pendência(s) de assistência${voltaram ? ` e ${voltaram} que já voltaram` : ''}${substituir ? ' (lista substituída)' : ''}`, 'pendencias_assist')
 }
 
 export async function desfazerBaixaPendencia(user, pend) {
-  await db.update('pendencias_assist', pend.id, { devolvido_em: null, devolvido_por_nome: null, devolvido_ref: null })
+  await db.update('pendencias_assist', pend.id, { devolvido_em: null, devolvido_por_nome: null, devolvido_ref: null, retorno: null })
   await auditar(user, `Desfez a baixa da pendência ${pend.serial} (${pend.pedido_as || ''})`, 'pendencia', pend.id)
 }
 
