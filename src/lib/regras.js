@@ -13,6 +13,20 @@ const PREFIXOS = [
 
 export const NAO_IDENTIFICADO = 'Não identificado'
 
+// Diagnóstico do laboratório (peça com anomalia). Listas padrão; a Gestão ajusta em Configurações.
+export const DIAG_PADRAO = {
+  defeitos: [
+    'Não liga / sem alimentação', 'Sem comunicação GSM/GPRS', 'Sem sinal GPS', 'Bateria interna danificada ou estufada',
+    'Oxidação ou umidade na placa', 'Dano físico (carcaça, conector ou placa)', 'Chicote ou cabo danificado', 'Antena danificada',
+    'SIM card ausente ou danificado', 'Falha de firmware ou configuração', 'Violação (lacre rompido ou placa adulterada)',
+  ],
+  testes: ['Inspeção visual', 'Alimentação', 'Comunicação GSM/GPRS', 'Posição GPS', 'Bateria de backup', 'Entradas e saídas (bloqueio, sensores)'],
+  causas: ['Defeito de fabricação ou componente', 'Desgaste natural', 'Instalação incorreta ou mau uso', 'Dano externo (impacto, água, curto)', 'Violação do equipamento', 'Indeterminada'],
+  // causas que tiram a cobertura da garantia
+  semGarantia: ['Instalação incorreta ou mau uso', 'Dano externo (impacto, água, curto)', 'Violação do equipamento'],
+}
+export const linhasDe = (t) => String(t || '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean)
+
 export function modeloPorId(serial) {
   const s = String(serial).trim()
   for (const [p, m] of PREFIXOS) if (s.startsWith(p)) return m

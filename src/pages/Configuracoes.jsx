@@ -30,6 +30,8 @@ export default function Configuracoes() {
   const [audit, setAudit] = useState([])
   const [buscaAudit, setBuscaAudit] = useState('')
   const [perfis, setPerfis] = useState([])
+  const [listas, setListas] = useState(() => Object.fromEntries(Object.entries(dados.cfg.diag).map(([k, v]) => [k, v.join('\n')])))
+  const [msgListas, setMsgListas] = useState('')
 
   // Últimos 2.000 registros. As linhas "db:" são o rastro técnico gravado pelo banco; ficam ocultas aqui.
   const carregarAudit = () => backend.recentes('auditoria', 'em', 2000).then((r) => setAudit(r.filter((a) => !String(a.acao).startsWith('db:'))))
@@ -59,6 +61,21 @@ export default function Configuracoes() {
             {msg && <div className="alerta ok">{msg}</div>}
             <div><button className="btn primario" onClick={async () => { await salvarConfig(user, cfg); setMsg('Configurações salvas.'); recarregar(); carregarAudit() }}>Salvar</button></div>
           </div>
+        </div>
+
+        <div className="card">
+          <h2 style={{ marginBottom: 6 }}>Diagnóstico do laboratório <small>· listas da peça com defeito (uma opção por linha)</small></h2>
+          <p className="muted" style={{ marginTop: 0 }}>Aparecem para o Laboratório ao registrar uma peça com anomalia e saem no laudo. Mudar um nome aqui não altera laudos já gerados.</p>
+          <div className="grid g2">
+            {[['defeitos', 'Defeitos constatados'], ['testes', 'Testes realizados'], ['causas', 'Causas prováveis'], ['semGarantia', 'Causas que tiram a garantia']].map(([k, rot]) => (
+              <label key={k} className="campo">{rot}<textarea rows={7} value={listas[k]} onChange={(e) => setListas({ ...listas, [k]: e.target.value })} /></label>
+            ))}
+          </div>
+          {msgListas && <div className="alerta ok" style={{ marginTop: 8 }}>{msgListas}</div>}
+          <div style={{ marginTop: 8 }}><button className="btn primario" onClick={async () => {
+            await salvarConfig(user, Object.fromEntries(Object.entries(listas).map(([k, v]) => [`diag_${k}`, v])))
+            setMsgListas('Listas salvas.'); recarregar(); carregarAudit()
+          }}>Salvar listas</button></div>
         </div>
 
         <div className="card">

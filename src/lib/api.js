@@ -1,6 +1,6 @@
 // Operações do sistema (usadas pelas telas). Toda ação relevante gera registro de auditoria.
 import { backend as db } from './backend.js'
-import { CAMPOS_ATENDIMENTO, DESTINOS_FINAIS, analiseFechada, calcularStatus, fotosDe, fmtData, modeloPorId, reduzirImagem, verificarGarantia, NAO_IDENTIFICADO } from './regras.js'
+import { CAMPOS_ATENDIMENTO, DIAG_PADRAO, DESTINOS_FINAIS, linhasDe, analiseFechada, calcularStatus, fotosDe, fmtData, modeloPorId, reduzirImagem, verificarGarantia, NAO_IDENTIFICADO } from './regras.js'
 import { gerarLaudoPdf } from './laudo.js'
 
 const agora = () => new Date().toISOString()
@@ -20,11 +20,13 @@ export async function lerConfig() {
   const rows = await db.list('config')
   const c = Object.fromEntries(rows.map((r) => [r.chave, r.valor]))
   return { dias_alerta_parado: Number(c.dias_alerta_parado || 7), garantia_padrao_dias: Number(c.garantia_padrao_dias || 90), email_suporte: c.email_suporte || '',
-    analista_laudo: c.analista_laudo || '' }
+    analista_laudo: c.analista_laudo || '',
+    diag: Object.fromEntries(Object.keys(DIAG_PADRAO).map((k) => [k, c[`diag_${k}`] ? linhasDe(c[`diag_${k}`]) : DIAG_PADRAO[k]])) }
 }
 
 export async function salvarConfig(user, valores) {
-  await db.upsert('config', Object.entries(valores).map(([chave, valor]) => ({ chave, valor: String(valor) })), 'chave')
+  // só valores simples (listas do diagnóstico são gravadas como texto, uma por linha)
+  await db.upsert('config', Object.entries(valores).filter(([, v]) => v == null || typeof v !== 'object').map(([chave, valor]) => ({ chave, valor: String(valor ?? '') })), 'chave')
   await auditar(user, 'Alterou configurações', 'config', null, valores)
 }
 
@@ -558,7 +560,7 @@ export async function salvarDadosAnalise(user, peca, campos) {
 
 // Peça com defeito: diagnóstico, várias fotos, observação técnica e última comunicação.
 // O destino físico (estoque, cliente, descarte…) é dado depois, na destinação final.
-export async function registrarRuim(user, peca, { problema, fotosManter = [], fotosNovas = [], parecer, ultima_comunicacao }) {
+export async function registrarRuim(user, peca, { problema, defeitos = [], testes = [], causa, garantia_cobertura, garantia_motivo, fotosManter = [], fotosNovas = [], parecer, ultima_comunicacao }) {
   const fotos = [...fotosManter]
   let i = 0
   for (const f of fotosNovas) {
@@ -566,13 +568,15 @@ export async function registrarRuim(user, peca, { problema, fotosManter = [], fo
     fotos.push(await db.upload(`fotos/${peca.pedido_id}/${peca.serial}-${Date.now()}-${i++}.jpg`, blob, 'image/jpeg'))
   }
   await db.update('pecas', peca.id, { status: 'Ruim', problema, fotos, foto_path: fotos[0] || null, analisado_em: agora(), analisado_por_nome: user.nome,
-    parecer: parecer?.trim() || null, ultima_comunicacao: ultima_comunicacao || null })
+    parecer: parecer?.trim() || null, ultima_comunicacao: ultima_comunicacao || null,
+    defeitos, testes, causa: causa || null, garantia_cobertura: garantia_cobertura || null, garantia_motivo: garantia_motivo?.trim() || null })
   await recalcularPedido(peca.pedido_id)
-  await auditar(user, `Registrou ${peca.serial} como ruim`, 'peca', peca.id, { problema, fotos: fotos.length })
+  await auditar(user, `Registrou ${peca.serial} como ruim`, 'peca', peca.id, { problema, causa, garantia_cobertura, fotos: fotos.length })
 }
 
 export async function desfazerAnalise(user, peca) {
-  await db.update('pecas', peca.id, { status: 'Recebida', problema: null, destinacao: null, deposito: null, foto_path: null, fotos: [], analisado_em: null, analisado_por_nome: null })
+  await db.update('pecas', peca.id, { status: 'Recebida', problema: null, destinacao: null, deposito: null, foto_path: null, fotos: [], analisado_em: null, analisado_por_nome: null,
+    defeitos: [], testes: [], causa: null, garantia_cobertura: null, garantia_motivo: null })
   await recalcularPedido(peca.pedido_id)
   await auditar(user, `Desfez a análise de ${peca.serial}`, 'peca', peca.id)
 }

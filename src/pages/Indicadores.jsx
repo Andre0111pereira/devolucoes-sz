@@ -57,7 +57,7 @@ export default function Indicadores() {
 
   const porCliente = contar(f.pecas, (p) => pedNum[p.pedido_id]?.cliente)
   const porModelo = contar(f.pecas, (p) => p.modelo)
-  const porDefeito = contar(f.pecas.filter((p) => p.status === 'Ruim'), (p) => p.problema?.trim())
+  const porDefeito = contar(f.pecas.filter((p) => p.status === 'Ruim').flatMap((p) => (p.defeitos?.length ? p.defeitos : [p.problema?.trim()]).map((d) => ({ d }))), (x) => x.d)
   const reaprovModelo = porModelo.map(([m]) => {
     const ps = f.pecas.filter((p) => p.modelo === m)
     const b = ps.filter((p) => p.status === 'Boa').length, r = ps.filter((p) => p.status === 'Ruim').length
@@ -80,7 +80,8 @@ export default function Indicadores() {
     }))),
     analises: () => baixarCsv(`analises_${sufixo}.csv`, f.pecas.filter((p) => p.analisado_em).map((p) => ({
       ID: p.serial, Modelo: p.modelo, Pedido: pedNum[p.pedido_id]?.numero, Cliente: pedNum[p.pedido_id]?.cliente, Resultado: p.status,
-      Problema_reportado: p.problema_reportado || '', Problema_identificado: p.problema || '', Tratativa: p.tratativa || '', Destinacao: p.destino_final || p.destinacao || '', Deposito: p.deposito || '', Garantia: p.garantia || '',
+      Problema_reportado: p.problema_reportado || '', Problema_identificado: p.problema || '', Testes: (p.testes || []).join(', '), Causa_provavel: p.causa || '',
+      Garantia_cobertura: p.garantia_cobertura || '', Garantia_motivo: p.garantia_motivo || '', Tratativa: p.tratativa || '', Destinacao: p.destino_final || p.destinacao || '', Deposito: p.deposito || '', Garantia: p.garantia || '',
       Analisada_em: fmtDataHora(p.analisado_em), Analisada_por: p.analisado_por_nome || '', Suntech: p.suntech_resultado || '',
     }))),
     indicadores: () => baixarCsv(`indicadores_${sufixo}.csv`, [

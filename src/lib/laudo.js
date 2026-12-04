@@ -135,7 +135,8 @@ export async function gerarLaudoPdf({ pedido, pecas, fotos = {}, analista, inter
 
   // ---------------- Ficha de cada equipamento ----------------
   const RW = 33
-  const ROT_CURTO = { 'PROBLEMA REPORTADO PELO CLIENTE': 'RELATO DO CLIENTE', 'DIAGNÓSTICO DO LABORATÓRIO': 'DIAGNÓSTICO', 'ÚLTIMA COMUNICAÇÃO': 'ÚLT. COMUNICAÇÃO' }
+  const ROT_CURTO = { 'PROBLEMA REPORTADO PELO CLIENTE': 'RELATO DO CLIENTE', 'DIAGNÓSTICO DO LABORATÓRIO': 'DIAGNÓSTICO', 'ÚLTIMA COMUNICAÇÃO': 'ÚLT. COMUNICAÇÃO',
+    'TESTES REALIZADOS': 'TESTES', 'CAUSA PROVÁVEL': 'CAUSA' }
   // fração da largura usada pelo texto quando a ficha tem fotos (as fotos ficam ao lado, dentro da ficha)
   const FR = interno ? 0.6 : 0.56
   const fichaDe = (p) => {
@@ -146,7 +147,11 @@ export async function gerarLaudoPdf({ pedido, pecas, fotos = {}, analista, inter
       ['PROBLEMA REPORTADO PELO CLIENTE', rep || 'Não informado', 'normal', TEXTO],
       ['DIAGNÓSTICO DO LABORATÓRIO', boa
         ? 'Sem anomalia: funcionou normalmente nos testes e está apto para uso.'
-        : `Com anomalia: ${semPonto(p.problema) || 'não descrita'}.`, 'bold', boa ? VERDE : VERMELHO],
+        : p.defeitos?.length ? `Com anomalia. Defeito constatado: ${p.defeitos.map(semPonto).join('; ')}.` : `Com anomalia: ${semPonto(p.problema) || 'não descrita'}.`,
+        'bold', boa ? VERDE : VERMELHO],
+      ...(!boa && p.testes?.length ? [['TESTES REALIZADOS', `${p.testes.join(', ')}.`, 'normal', TEXTO]] : []),
+      ...(!boa && p.causa ? [['CAUSA PROVÁVEL', p.causa, 'normal', TEXTO]] : []),
+      ...(!boa && p.garantia_cobertura ? [['GARANTIA', p.garantia_cobertura === 'Não coberta' ? `Não coberta${p.garantia_motivo ? `: ${semPonto(p.garantia_motivo)}` : ''}.` : 'Coberta pela garantia.', 'bold', p.garantia_cobertura === 'Coberta' ? VERDE : VERMELHO]] : []),
       ...(p.parecer ? [['DESCRIÇÃO TÉCNICA', p.parecer, 'normal', TEXTO]] : []),
       ['ÚLTIMA COMUNICAÇÃO', p.ultima_comunicacao ? fmtDataHora(p.ultima_comunicacao) : 'Não informada', 'normal', TEXTO],
       ...(interno ? [

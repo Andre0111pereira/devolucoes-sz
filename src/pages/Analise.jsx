@@ -33,27 +33,60 @@ function CampoPeca({ peca, campo, tipo }) {
 
 function FormRuim({ peca, onClose }) {
   const { user, dados, recarregar } = useApp()
-  const [problema, setProblema] = useState(peca.problema || '')
+  const diag = dados.cfg.diag
+  // Registros antigos (só texto) entram como "outro defeito".
+  const [defeitos, setDefeitos] = useState(() => peca.defeitos?.length ? peca.defeitos.filter((d) => diag.defeitos.includes(d)) : [])
+  const [outro, setOutro] = useState(() => peca.defeitos?.length ? peca.defeitos.filter((d) => !diag.defeitos.includes(d)).join(' · ') : peca.problema || '')
+  const [testes, setTestes] = useState(peca.testes || [])
+  const [causa, setCausa] = useState(peca.causa || '')
+  const [cobertura, setCobertura] = useState(peca.garantia_cobertura || '')
+  const [motivo, setMotivo] = useState(peca.garantia_motivo || '')
   const [manter, setManter] = useState(fotosDe(peca))
   const [novas, setNovas] = useState([]) // { arquivo, previa }
   const [parecer, setParecer] = useState(peca.parecer || '')
   const [ultimaCom, setUltimaCom] = useState(paraCampo(peca.ultima_comunicacao))
   const [salvando, setSalvando] = useState(false)
   const [erro, setErro] = useState('')
-  // Sugestões a partir do que já foi digitado (base para a futura lista de seleção).
   const sugestoes = (campo) => [...new Set(dados.pecas.map((p) => p[campo]).filter(Boolean))].filter((s) => !s.startsWith('Boa –')).sort()
   const total = manter.length + novas.length
+  const alternar = (lista, set, v) => set((l) => (l.includes(v) ? l.filter((x) => x !== v) : [...l, v]))
+  const todosDefeitos = [...defeitos, ...(outro.trim() ? [outro.trim()] : [])]
+  // Garantia sugerida pela causa e pelo prazo (o laboratório pode trocar).
+  const escolherCausa = (c) => {
+    setCausa(c)
+    if (peca.garantia === 'Fora') { setCobertura('Não coberta'); setMotivo('Fora do prazo de garantia') }
+    else if (diag.semGarantia.includes(c)) { setCobertura('Não coberta'); setMotivo(c) }
+    else if (c) { setCobertura('Coberta'); setMotivo('') }
+  }
 
   return (
-    <Modal titulo={`Peça com defeito · ${peca.serial}`} onClose={onClose} largura={660}>
-      <p className="muted" style={{ marginTop: -6 }}>Modelo {peca.modelo}{peca.garantia && <> · garantia: <Badge s={peca.garantia} /></>}</p>
+    <Modal titulo={`Peça com defeito · ${peca.serial}`} onClose={onClose} largura={720}>
+      <p className="muted" style={{ marginTop: -6 }}>Modelo {peca.modelo}{peca.garantia && <> · prazo de garantia: <Badge s={peca.garantia} /></>}</p>
       <div className="alerta info" style={{ marginBottom: 12 }}><div><b>Problema reportado pelo cliente:</b> {peca.problema_reportado || 'não informado'}</div></div>
       <div className="grid">
-        <label className="campo">Problema identificado (diagnóstico do laboratório · vai no laudo do cliente)
-          <input type="text" list="sug-prob" value={problema} onChange={(e) => setProblema(e.target.value)} placeholder="Ex.: peça quebrada, peça oxidada" autoFocus />
+        <div className="campo"><span>1. Defeito constatado (pode marcar mais de um · vai no laudo)</span>
+          <div className="chips">{diag.defeitos.map((d) => (
+            <button key={d} type="button" className={'btn peq' + (defeitos.includes(d) ? ' perigo' : '')} onClick={() => alternar(defeitos, setDefeitos, d)}>{defeitos.includes(d) ? '✓ ' : ''}{d}</button>
+          ))}</div>
+          <input type="text" list="sug-prob" value={outro} onChange={(e) => setOutro(e.target.value)} placeholder="Outro defeito (se não estiver na lista)" style={{ marginTop: 6 }} />
           <datalist id="sug-prob">{sugestoes('problema').map((s) => <option key={s} value={s} />)}</datalist>
-        </label>
-        <label className="campo">Descrição técnica deste equipamento (vai no laudo, na ficha dele)
+        </div>
+        <div className="campo"><span>2. Testes realizados</span>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 16px' }}>{diag.testes.map((t) => (
+            <label key={t} style={{ display: 'flex', gap: 6, alignItems: 'center', fontWeight: 400 }}><input type="checkbox" checked={testes.includes(t)} onChange={() => alternar(testes, setTestes, t)} /> {t}</label>
+          ))}</div>
+        </div>
+        <div className="form-linha">
+          <label className="campo">3. Causa provável
+            <select value={causa} onChange={(e) => escolherCausa(e.target.value)}><option value="">Escolha…</option>{diag.causas.map((c) => <option key={c}>{c}</option>)}</select>
+          </label>
+          <label className="campo">4. Garantia
+            <select value={cobertura} onChange={(e) => setCobertura(e.target.value)}><option value="">Não avaliada</option><option>Coberta</option><option>Não coberta</option></select>
+          </label>
+          {cobertura === 'Não coberta' && <label className="campo">Motivo
+            <input type="text" value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Ex.: dano por umidade" /></label>}
+        </div>
+        <label className="campo">5. Descrição técnica deste equipamento (vai no laudo, na ficha dele)
           <textarea rows={3} value={parecer} onChange={(e) => setParecer(e.target.value)} placeholder="Ex.: conector com sinais de umidade, trilha da placa rompida próxima ao chip GSM" />
         </label>
         <div>
@@ -83,15 +116,16 @@ function FormRuim({ peca, onClose }) {
           </div>
           <div className="muted" style={{ fontSize: 12.5, marginTop: 4 }}>Pode escolher várias de uma vez. Todas vão no laudo, na ficha deste equipamento.</div>
         </div>
-        <label className="campo" style={{ maxWidth: 260 }}>Última comunicação
+        <label className="campo" style={{ maxWidth: 260 }}>6. Última comunicação
           <input type="datetime-local" value={ultimaCom} onChange={(e) => setUltimaCom(e.target.value)} />
         </label>
         <div className="muted" style={{ fontSize: 13 }}>O destino da peça (estoque, devolver ao cliente, descarte ou Suntech) é definido depois que o Suporte fechar a tratativa com o cliente.</div>
         {erro && <div className="alerta bad">{erro}</div>}
-        <div><button className="btn primario" disabled={!problema.trim() || salvando} onClick={async () => {
+        <div><button className="btn primario" disabled={!todosDefeitos.length || salvando} onClick={async () => {
           setSalvando(true); setErro('')
           try {
-            await registrarRuim(user, peca, { problema: problema.trim(), fotosManter: manter, fotosNovas: novas.map((n) => n.arquivo), parecer, ultima_comunicacao: deCampo(ultimaCom) })
+            await registrarRuim(user, peca, { problema: todosDefeitos.join(' · '), defeitos: todosDefeitos, testes, causa, garantia_cobertura: cobertura,
+              garantia_motivo: cobertura === 'Não coberta' ? motivo : '', fotosManter: manter, fotosNovas: novas.map((n) => n.arquivo), parecer, ultima_comunicacao: deCampo(ultimaCom) })
             recarregar(); onClose()
           } catch (e) { setErro(e.message); setSalvando(false) }
         }}>{salvando ? 'Salvando…' : 'Salvar peça com defeito'}</button></div>
