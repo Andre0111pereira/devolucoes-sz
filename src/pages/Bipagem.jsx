@@ -21,14 +21,14 @@ function AvisoPendencia({ p }) {
   if (!p) return null
   if (p.retorno && !p.devolvido_em) return (
     <div className="alerta info" style={{ marginTop: 10, display: 'block', fontSize: 15 }}>
-      <div><b>ℹ ID de assistência que já tinha voltado</b> · {p.retorno}{p.conta_atual && ` (${p.conta_atual})`}</div>
-      <div className="muted" style={{ fontSize: 13, marginTop: 2 }}>Pedido <span className="mono">{p.pedido_as || '—'}</span> · cliente {p.cliente || '—'}. Não é pendência.</div>
+      <div><b>ℹ Equipamento de assistência com retorno já registrado</b> · {p.retorno}{p.conta_atual && ` (${p.conta_atual})`}</div>
+      <div className="muted" style={{ fontSize: 13, marginTop: 2 }}>Pedido <span className="mono">{p.pedido_as || '—'}</span> · cliente {p.cliente || '—'}. Sem pendência em aberto.</div>
     </div>
   )
   const ja = p.devolvido_em && !p.baixada_agora
   return (
     <div className={'alerta ' + (ja ? 'warn' : 'ok')} style={{ marginTop: 10, display: 'block', fontSize: 15 }}>
-      <div><b>{ja ? '↺ ID de assistência que já tinha sido bipado' : '★ Pendência de assistência: esta peça estava faltando voltar'}</b></div>
+      <div><b>{ja ? '↺ Retorno de assistência já registrado anteriormente' : '★ Pendência de retorno de assistência: equipamento recebido'}</b></div>
       <div style={{ marginTop: 4 }}>
         Pedido <b className="mono">{p.pedido_as || '—'}</b> · cliente <b>{p.cliente || '—'}</b>
         {p.data_pedido && <> · pedido de {fmtData(p.data_pedido)}</>}
@@ -36,7 +36,7 @@ function AvisoPendencia({ p }) {
       </div>
       <div className="muted" style={{ fontSize: 13, marginTop: 2 }}>
         {ja ? <>Baixa feita em {fmtDataHora(p.devolvido_em)}{p.devolvido_ref && ` (${p.devolvido_ref})`}{p.devolvido_por_nome && ` por ${p.devolvido_por_nome}`}.</>
-          : <>Baixa registrada agora na aba Pendências de assistência{p.devolvido_ref && ` · ${p.devolvido_ref}`}.</>}
+          : <>Baixa registrada em Pendências de retorno{p.devolvido_ref && ` · ${p.devolvido_ref}`}.</>}
         {p.situacao && <> · No Sitallcom: {p.situacao}{p.conta_atual && ` (${p.conta_atual})`}</>}
       </div>
     </div>

@@ -39,14 +39,14 @@ export function lerPendencias(texto) {
   return { ok, erros }
 }
 
-const statusDe = (p) => (p.devolvido_em ? 'Devolvida' : 'Faltando voltar')
+const statusDe = (p) => (p.devolvido_em ? 'Recebido' : 'Pendente')
 
 export default function Pendencias() {
   const { user } = useApp()
   const [lista, setLista] = useState(null)
   const [erro, setErro] = useState('')
   const [busca, setBusca] = useState('')
-  const [filtroStatus, setFiltroStatus] = useState('Faltando voltar')
+  const [filtroStatus, setFiltroStatus] = useState('Pendente')
   const [cliente, setCliente] = useState('')
   const [txt, setTxt] = useState('')
   const [substituir, setSubstituir] = useState(true)
@@ -55,7 +55,7 @@ export default function Pendencias() {
 
   const carregar = async () => {
     const r = await listarPendencias()
-    // Os que já voltaram antes do sistema ficam na aba "Já voltaram".
+    // Os que já voltaram antes do sistema ficam na aba "Retornos concluídos".
     if (r?.erro) { setErro(r.erro); setLista([]) } else { setErro(''); setLista(r.filter((p) => !p.retorno)) }
   }
   useEffect(() => { carregar(); const t = setInterval(carregar, 30000); return () => clearInterval(t) }, [])
@@ -80,7 +80,7 @@ export default function Pendencias() {
   const linhaCsv = (p) => ({
     ID: p.serial, 'Pedido AS': p.pedido_as || '', Cliente: p.cliente || '', 'Data do pedido': fmtData(p.data_pedido),
     'Dias desde o pedido': p.data_pedido ? diasEntre(p.data_pedido) : '', 'Situação no Sitallcom': p.situacao || '', 'Conta atual': p.conta_atual || '',
-    Comercial: p.comercial || '', Status: statusDe(p), 'Devolvida em': p.devolvido_em ? fmtDataHora(p.devolvido_em) : '',
+    Comercial: p.comercial || '', Status: statusDe(p), 'Recebido em': p.devolvido_em ? fmtDataHora(p.devolvido_em) : '',
     'Bipada em': p.devolvido_ref || '', 'Bipada por': p.devolvido_por_nome || '',
   })
   const hoje = new Date().toISOString().slice(0, 10)
@@ -94,24 +94,24 @@ export default function Pendencias() {
       )}
 
       <div className="grid g4" style={{ marginBottom: 16 }}>
-        <div className="kpi destaque clicavel" onClick={() => setFiltroStatus('Faltando voltar')}><div className="rot">Faltando voltar</div><div className="val">{faltando.length}</div><div className="det">{mais90} com pedido há mais de 90 dias</div></div>
-        <div className="kpi clicavel" onClick={() => setFiltroStatus('Devolvida')}><div className="rot">Já voltaram (bipadas aqui)</div><div className="val">{devolvidas.length}</div><div className="det">baixa automática ao bipar</div></div>
+        <div className="kpi destaque clicavel" onClick={() => setFiltroStatus('Pendente')}><div className="rot">Pendentes de retorno</div><div className="val">{faltando.length}</div><div className="det">{mais90} com pedido há mais de 90 dias</div></div>
+        <div className="kpi clicavel" onClick={() => setFiltroStatus('Recebido')}><div className="rot">Recebidos via bipagem</div><div className="val">{devolvidas.length}</div><div className="det">baixa automática ao bipar</div></div>
         <div className="kpi clicavel" onClick={() => setFiltroStatus('')}><div className="rot">Total da lista</div><div className="val">{lista.length}</div><div className="det">{new Set(lista.map((p) => p.pedido_as)).size} pedido(s) AS · {clientes.length} cliente(s)</div></div>
-        <div className="kpi"><div className="rot">Cliente com mais pendências</div><div className="val" style={{ fontSize: 20 }}>{porCliente[0]?.[0] || '—'}</div><div className="det">{porCliente[0] ? `${porCliente[0][1]} ID(s) faltando` : ''}</div></div>
+        <div className="kpi"><div className="rot">Cliente com mais pendências</div><div className="val" style={{ fontSize: 20 }}>{porCliente[0]?.[0] || '—'}</div><div className="det">{porCliente[0] ? `${porCliente[0][1]} ID(s) pendente(s)` : ''}</div></div>
       </div>
 
       <div className="card" style={{ marginBottom: 16 }}>
         <div className="linha-titulo">
-          <h2 style={{ margin: 0 }}>Pendências de devolução das assistências <small>· IDs trocados em pedido AS que ainda não voltaram do cliente</small></h2>
+          <h2 style={{ margin: 0 }}>Pendências de retorno <small>· equipamentos substituídos em assistência (pedido AS) ainda não devolvidos pelo cliente</small></h2>
           <div className="dir">
-            <button className="btn primario" disabled={!filtrada.length} onClick={() => baixarCsv(`pendencias_assistencia_${hoje}.csv`, filtrada.map(linhaCsv))}>⬇ Baixar lista ({filtrada.length})</button>
-            <button className="btn" disabled={!faltando.length} onClick={() => baixarCsv(`pendencias_por_cliente_${hoje}.csv`, porCliente.map(([c, n]) => ({ Cliente: c, 'IDs faltando voltar': n })))}>⬇ Resumo por cliente</button>
+            <button className="btn primario" disabled={!filtrada.length} onClick={() => baixarCsv(`pendencias_assistencia_${hoje}.csv`, filtrada.map(linhaCsv))}>⬇ Exportar lista ({filtrada.length})</button>
+            <button className="btn" disabled={!faltando.length} onClick={() => baixarCsv(`pendencias_por_cliente_${hoje}.csv`, porCliente.map(([c, n]) => ({ Cliente: c, 'IDs pendentes de retorno': n })))}>⬇ Exportar resumo por cliente</button>
           </div>
         </div>
         <div className="form-linha">
           <label className="campo">Buscar<input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="ID, pedido, cliente ou comercial" /></label>
           <label className="campo">Status
-            <select value={filtroStatus} onChange={(e) => setFiltroStatus(e.target.value)}><option value="">Todas</option><option>Faltando voltar</option><option>Devolvida</option></select>
+            <select value={filtroStatus} onChange={(e) => setFiltroStatus(e.target.value)}><option value="">Todas</option><option>Pendente</option><option>Recebido</option></select>
           </label>
           <label className="campo">Cliente
             <select value={cliente} onChange={(e) => setCliente(e.target.value)}><option value="">Todos</option>{clientes.map((c) => <option key={c}>{c}</option>)}</select>
@@ -131,10 +131,10 @@ export default function Pendencias() {
                   <td title={p.conta_atual || ''}>{p.situacao || '—'}</td>
                   <td>{p.comercial || '—'}</td>
                   <td>{p.devolvido_em
-                    ? <><Badge s="Boa">Devolvida</Badge> <span className="muted" style={{ fontSize: 12 }}>{fmtDataHora(p.devolvido_em)}{p.devolvido_ref && ` · ${p.devolvido_ref}`}</span></>
-                    : <Badge s="Ruim">Faltando voltar</Badge>}</td>
-                  {gestao && <td>{p.devolvido_em && <button className="btn peq" title="Volta a pendência para Faltando voltar" onClick={async () => {
-                    if (await confirmar(`Desfazer a baixa de ${p.serial}? Ela volta para "Faltando voltar".`)) { await desfazerBaixaPendencia(user, p); carregar() }
+                    ? <><Badge s="Boa">Recebido</Badge> <span className="muted" style={{ fontSize: 12 }}>{fmtDataHora(p.devolvido_em)}{p.devolvido_ref && ` · ${p.devolvido_ref}`}</span></>
+                    : <Badge s="Ruim">Pendente</Badge>}</td>
+                  {gestao && <td>{p.devolvido_em && <button className="btn peq" title="Volta a pendência para Pendente" onClick={async () => {
+                    if (await confirmar(`Desfazer a baixa de ${p.serial}? Ela volta para Pendente.`)) { await desfazerBaixaPendencia(user, p); carregar() }
                   }}>Desfazer</button>}</td>}
                 </tr>
               ))}</tbody>
@@ -147,7 +147,7 @@ export default function Pendencias() {
       {gestao && (
         <div className="card">
           <h2>Importar lista de pendências <small>· Gestão</small></h2>
-          <p className="muted">Abra o CSV gerado do cruzamento (planilha de Pedidos × Sitallcom) ou cole as linhas no formato <span className="mono">ID;Pedido AS;Cliente;Data do pedido;Situação;Conta atual;Comercial;Retorno</span>. A coluna Retorno é opcional: preenchida (ex.: Na conta Santos e Zanon), o ID vai para a aba Já voltaram. As baixas já feitas são mantidas.</p>
+          <p className="muted">Abra o CSV gerado do cruzamento (planilha de Pedidos × Sitallcom) ou cole as linhas no formato <span className="mono">ID;Pedido AS;Cliente;Data do pedido;Situação;Conta atual;Comercial;Retorno</span>. A coluna Retorno é opcional: preenchida (ex.: Em posse da Santos &amp; Zanon), o ID vai para a aba Retornos concluídos. As baixas já feitas são mantidas.</p>
           <textarea className="mono" value={txt} onChange={(e) => setTxt(e.target.value)} placeholder={'ID;Pedido AS;Cliente;Data do pedido;Situação;Conta atual;Comercial\n2010036894;2291-06112025-AS1;CLIENTE X;06/11/2025;Ativo na conta do cliente;CLIENTE X;FULANO'} />
           <div className="chips" style={{ marginTop: 10, alignItems: 'center' }}>
             <label className="btn">Abrir arquivo CSV…<input type="file" accept=".csv,.txt" hidden onChange={async (e) => { const f = e.target.files[0]; if (f) setTxt(await f.text()); e.target.value = '' }} /></label>
