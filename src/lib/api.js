@@ -153,6 +153,27 @@ export async function recalcularPedido(pedidoId) {
 }
 
 // ---------------- Bipagem ----------------
+// Última comunicação do ID segundo a base de monitoramento do Sitallcom (a Torre de Controle envia a cada ~30 min).
+// É gravada na peça quando ela chega (antes dos testes do laboratório, que fazem o equipamento comunicar de novo).
+export async function comunicacoes(seriais) {
+  if (!seriais.length) return {}
+  try {
+    const r = await db.list('comunicacao_equip', { serial: seriais })
+    return Object.fromEntries(r.map((c) => [c.serial, c.data_sistema || c.data_gps]).filter(([, d]) => d))
+  } catch { return {} }
+}
+const comunicacaoDe = async (serial) => (await comunicacoes([serial]))[serial] || null
+const comUc = (uc) => (uc ? { ultima_comunicacao: uc } : {})
+
+// Completa a última comunicação das peças que ainda estão sem (ex.: recebidas antes da integração).
+export async function completarComunicacao(pecas) {
+  const faltam = pecas.filter((p) => !p.ultima_comunicacao)
+  const mapa = await comunicacoes(faltam.map((p) => p.serial))
+  let n = 0
+  for (const p of faltam) if (mapa[p.serial]) { await db.update('pecas', p.id, { ultima_comunicacao: mapa[p.serial] }); n++ }
+  return n
+}
+
 async function garantiaDe(serial, cliente) {
   const [saida] = await db.list('saidas', { serial })
   const cfg = await lerConfig()
@@ -211,7 +232,8 @@ async function biparPecaBase(user, serialBruto, pedidoFocoId, loteFocoId) {
   if (alvo) {
     const pedido = pedidos.find((p) => p.id === alvo.pedido_id)
     const garantia = await garantiaDe(serial, pedido.cliente)
-    await db.update('pecas', alvo.id, { status: 'Recebida', recebido_em: agora(), recebido_por_nome: user.nome, garantia: garantia.status })
+    await db.update('pecas', alvo.id, { status: 'Recebida', recebido_em: agora(), recebido_por_nome: user.nome, garantia: garantia.status,
+      ...(alvo.ultima_comunicacao ? {} : comUc(await comunicacaoDe(serial))) })
     const atualizado = await recalcularPedido(pedido.id)
     await auditar(user, `Bipou ${serial} no pedido ${pedido.numero}`, 'peca', alvo.id)
     return { tipo: 'ok', serial, peca: alvo, pedido: atualizado, garantia, historico: await historicoSerial(serial, alvo.id) }
@@ -273,7 +295,7 @@ async function incluirPecaNoPedido(user, serial, pedido, problema) {
   const garantia = await garantiaDe(serial, pedido.cliente)
   const [peca] = await db.insert('pecas', {
     pedido_id: pedido.id, serial, modelo: modeloPorId(serial), status: 'Recebida', recebido_em: agora(), recebido_por_nome: user.nome,
-    garantia: garantia.status, problema_reportado: problema || pedido.problema_reportado || null,
+    garantia: garantia.status, problema_reportado: problema || pedido.problema_reportado || null, ...comUc(await comunicacaoDe(serial)),
   })
   const atualizado = await recalcularPedido(pedido.id)
   await auditar(user, `Bipou ${serial} e incluiu no pedido ${pedido.numero} (IDs identificados na chegada)`, 'peca', peca.id)
@@ -343,7 +365,7 @@ async function incluirNoLote(user, serial, lote) {
   const garantia = await garantiaDe(serial, lote.cliente)
   const [peca] = await db.insert('pecas', {
     pedido_id: null, lote_sc_id: lote.id, serial, modelo: modeloPorId(serial), status: 'Recebida',
-    recebido_em: agora(), recebido_por_nome: user.nome, garantia: garantia.status,
+    recebido_em: agora(), recebido_por_nome: user.nome, garantia: garantia.status, ...comUc(await comunicacaoDe(serial)),
   })
   await auditar(user, `Bipou ${serial} no recebimento sem pedido ${lote.numero}`, 'peca', peca.id)
   return { peca, lote, garantia }
@@ -369,6 +391,7 @@ export async function incluirListaNoLoteSc(user, loteId, seriais) {
   const saidas = seriais.length ? await db.list('saidas', { serial: seriais }) : []
 
   const resultado = { incluidas: [], jaNoLote: [], dePedidos: [] }
+  const ucs = await comunicacoes(seriais)
   const novas = []
   for (const serial of seriais) {
     const emPedido = existentes.find((p) => p.serial === serial && abertos.has(p.pedido_id))
@@ -376,7 +399,7 @@ export async function incluirListaNoLoteSc(user, loteId, seriais) {
     if (existentes.some((p) => p.serial === serial && !p.pedido_id && lotesAbertos.has(p.lote_sc_id))) { resultado.jaNoLote.push(serial); continue }
     const saida = saidas.find((s) => s.serial === serial)
     novas.push({ pedido_id: null, lote_sc_id: lote.id, serial, modelo: modeloPorId(serial), status: 'Recebida', recebido_em: agora(),
-      recebido_por_nome: user.nome, garantia: verificarGarantia(saida?.data_saida, new Date(), dias).status })
+      recebido_por_nome: user.nome, garantia: verificarGarantia(saida?.data_saida, new Date(), dias).status, ...comUc(ucs[serial]) })
     resultado.incluidas.push(serial)
   }
   if (novas.length) await db.insert('pecas', novas)
@@ -497,7 +520,8 @@ export const ACOES_SC = {
 
 async function receberPecaSc(user, reg, pedido, problema) {
   const garantia = await garantiaDe(reg.serial, pedido.cliente)
-  const campos = { status: 'Recebida', recebido_em: reg.bipado_em || agora(), recebido_por_nome: reg.bipado_por_nome || user.nome, garantia: garantia.status }
+  const campos = { status: 'Recebida', recebido_em: reg.bipado_em || agora(), recebido_por_nome: reg.bipado_por_nome || user.nome, garantia: garantia.status,
+    ...comUc(await comunicacaoDe(reg.serial)) }
   const esperada = (await db.list('pecas', { serial: reg.serial })).find((p) => p.pedido_id === pedido.id && p.status === 'Esperada')
   if (esperada) await db.update('pecas', esperada.id, campos)
   else await db.insert('pecas', { pedido_id: pedido.id, serial: reg.serial, modelo: reg.modelo || modeloPorId(reg.serial),
@@ -545,6 +569,7 @@ export async function marcarBoas(user, pedidoId, pecaIds) {
     status: 'Boa', problema: null, foto_path: null, fotos: [],
     analisado_em: agora(), analisado_por_nome: user.nome,
   })
+  await completarComunicacao(await db.list('pecas', { id: pecaIds }))
   await recalcularPedido(pedidoId)
   await auditar(user, `Marcou ${pecaIds.length} peça(s) como boas`, 'pedido', pedidoId, { pecas: pecaIds })
 }
@@ -568,7 +593,7 @@ export async function registrarRuim(user, peca, { problema, defeitos = [], teste
     fotos.push(await db.upload(`fotos/${peca.pedido_id}/${peca.serial}-${Date.now()}-${i++}.jpg`, blob, 'image/jpeg'))
   }
   await db.update('pecas', peca.id, { status: 'Ruim', problema, fotos, foto_path: fotos[0] || null, analisado_em: agora(), analisado_por_nome: user.nome,
-    parecer: parecer?.trim() || null, ultima_comunicacao: ultima_comunicacao || null,
+    parecer: parecer?.trim() || null, ultima_comunicacao: ultima_comunicacao || peca.ultima_comunicacao || await comunicacaoDe(peca.serial),
     defeitos, testes, causa: causa || null, garantia_cobertura: garantia_cobertura || null, garantia_motivo: garantia_motivo?.trim() || null })
   await recalcularPedido(peca.pedido_id)
   await auditar(user, `Registrou ${peca.serial} como ruim`, 'peca', peca.id, { problema, causa, garantia_cobertura, fotos: fotos.length })
@@ -639,6 +664,7 @@ export async function laudoInterno(pedidoId) {
 export async function concluirAnalise(user, pedidoId) {
   // grava a data de conclusão antes de gerar, para o laudo sair com a data certa
   await db.update('pedidos', pedidoId, { concluido_em: agora() })
+  await completarComunicacao((await db.list('pecas', { pedido_id: pedidoId })).filter((p) => p.status === 'Boa' || p.status === 'Ruim'))
   const { pedido, pecas, ruins, blob, formato } = await montarLaudo(pedidoId, user.nome, false)
   const laudo_path = await db.upload(`laudos/${pedido.numero}.pdf`, blob, 'application/pdf')
   const atualizado = await db.update('pedidos', pedidoId, { status: 'Análise concluída', concluido_em: pedido.concluido_em, analista_nome: user.nome, laudo_path, laudo_formato: formato })

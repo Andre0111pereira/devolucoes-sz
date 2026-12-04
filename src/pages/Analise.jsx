@@ -1,7 +1,7 @@
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { useApp } from '../contexto.jsx'
 import { Badge, Foto, Fotos, ListaAnexos, Modal, Reportado, abrirLaudo, mostrarLaudo } from '../componentes.jsx'
-import { concluirAnalise, concluirRecebimento, desfazerAnalise, marcarBoas, registrarRuim, salvarDadosAnalise } from '../lib/api.js'
+import { completarComunicacao, comunicacoes, concluirAnalise, concluirRecebimento, desfazerAnalise, marcarBoas, registrarRuim, salvarDadosAnalise } from '../lib/api.js'
 import { ETAPA, aguardandoIds, analiseFechada, diasParado, fmtData, fotosDe, parseIds, textoEsperada, totaisPorModelo } from '../lib/regras.js'
 import { avisar, confirmar, guardar } from '../lib/dialogos.js'
 
@@ -45,6 +45,8 @@ function FormRuim({ peca, onClose }) {
   const [novas, setNovas] = useState([]) // { arquivo, previa }
   const [parecer, setParecer] = useState(peca.parecer || '')
   const [ultimaCom, setUltimaCom] = useState(paraCampo(peca.ultima_comunicacao))
+  // Sem data na peça: busca a última comunicação da base do Sitallcom.
+  useEffect(() => { if (!peca.ultima_comunicacao) comunicacoes([peca.serial]).then((m) => m[peca.serial] && setUltimaCom((c) => c || paraCampo(m[peca.serial]))) }, [peca.id])
   const [salvando, setSalvando] = useState(false)
   const [erro, setErro] = useState('')
   const sugestoes = (campo) => [...new Set(dados.pecas.map((p) => p[campo]).filter(Boolean))].filter((s) => !s.startsWith('Boa –')).sort()
@@ -152,6 +154,11 @@ export default function Analise() {
   const escolher = (id) => { setSelId(id); guardar.set('sz_analise_pedido', id); setMarcadas(new Set()) }
   const alternar = (id) => setMarcadas((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
   const marcadasValidas = aAnalisar.filter((p) => marcadas.has(p.id)).map((p) => p.id)
+  // Peças do pedido sem última comunicação (recebidas antes da integração com a base): completa ao abrir.
+  useEffect(() => {
+    const faltam = pecas.filter((p) => p.status !== 'Esperada' && !p.ultima_comunicacao)
+    if (faltam.length) completarComunicacao(faltam).then((n) => n && recarregar()).catch(() => {})
+  }, [sel?.id])
   // Bipar (ou colar) as peças sem anomalia: cada ID lido fica marcado na lista.
   const [leitura, setLeitura] = useState('')
   const [retBip, setRetBip] = useState(null)
