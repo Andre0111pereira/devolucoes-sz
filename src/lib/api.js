@@ -485,12 +485,11 @@ export async function registrarSemConhecimento(user, serial) {
 
 // Decisão do Suporte para a peça sem conhecimento. Toda opção volta para o laboratório:
 //  - incluir em pedido aberto / abrir pedido: a peça entra no pedido já recebida e vai para a Análise;
-//  - devolver, descartar ou outro: o laboratório vê a instrução na Bipagem e confirma quando fizer.
+//  - devolver ou outro: o laboratório vê a instrução na Bipagem e confirma quando fizer.
 export const ACOES_SC = {
   pedido_existente: 'Incluir em pedido aberto',
   novo_pedido: 'Abrir pedido com esta peça',
   devolver: 'Devolver ao cliente',
-  descarte: 'Descartar',
   outro: 'Outro (descrever)',
 }
 
