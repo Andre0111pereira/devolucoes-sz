@@ -110,6 +110,8 @@ export default function PainelTV({ sair }) {
     ...semPedido.map((l) => `${l.numero} · ${l.cliente || 'cliente não identificado'} · ${dados.pecas.filter((x) => x.lote_sc_id === l.id && !x.pedido_id).length} peça(s) · ${l.status === 'Recebendo' ? 'recebendo' : 'aguardando o Suporte'}`),
     ...semConhec.map((x) => `Peça ${x.serial} sem pedido · aguardando o Suporte`),
     ...dados.semConhecimento.filter((x) => x.status === 'Aguardando laboratório').map((x) => `Peça ${x.serial} · Suporte decidiu: ${x.destino}`),
+    ...dados.semConhecimento.filter((x) => x.status === 'Resolvido' && x.pedido_id && dados.pecas.some((p) => p.pedido_id === x.pedido_id && p.serial === x.serial && p.status === 'Recebida'))
+      .map((x) => `Peça ${x.serial} (sem conhecimento) · analisar no pedido ${x.pedido_numero}`),
     ...atrasados.filter((p) => p.status === 'Pendente de chegada').map((p) => `${p.numero} · ${p.cliente} · aguardando chegada há ${diasParado(p)} dias`),
   ]
 

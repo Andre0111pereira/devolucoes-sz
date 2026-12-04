@@ -164,7 +164,12 @@ export default function Bipagem({ irPara }) {
   const focoLote = dados.lotesSc.find((l) => l.id === focoLoteId && l.status === 'Recebendo')
   const pecasLote = focoLote ? dados.pecas.filter((p) => p.lote_sc_id === focoLote.id && !p.pedido_id) : []
   const lotesRecebendo = dados.lotesSc.filter((l) => l.status === 'Recebendo')
-  const decisoes = dados.semConhecimento.filter((s) => s.status === 'Aguardando laboratório').sort((a, b) => String(a.resolvido_em).localeCompare(String(b.resolvido_em)))
+  // Instruções do Suporte para peças sem conhecimento:
+  //  - devolver/outro: ficam até o laboratório clicar em Feito;
+  //  - enviadas a um pedido: ficam até a peça ser analisada (sai sozinha).
+  const pecaAguardandoAnalise = (s) => s.pedido_id && dados.pecas.some((p) => p.pedido_id === s.pedido_id && p.serial === s.serial && p.status === 'Recebida')
+  const decisoes = dados.semConhecimento.filter((s) => s.status === 'Aguardando laboratório' || (s.status === 'Resolvido' && pecaAguardandoAnalise(s)))
+    .sort((a, b) => String(a.resolvido_em).localeCompare(String(b.resolvido_em)))
   // Foco atual também numa referência, para as leituras em fila usarem o pedido/recebimento certo.
   focoRef.current = { pedido: focoId, lote: focoLote ? focoLoteId : null }
   const focar = (r) => {
@@ -221,11 +226,16 @@ export default function Bipagem({ irPara }) {
             <h2 style={{ marginBottom: 10 }}>Instruções do Suporte <small>· peças sem conhecimento</small></h2>
             {decisoes.map((d) => (
               <div key={d.id} className="alerta warn" style={{ background: '#fff' }}>
-                <div><b className="mono">{d.serial}</b> ({d.modelo}){d.cliente && <> · {d.cliente}</>} · <b>{d.destino}</b>
-                  <div className="muted" style={{ fontSize: 13 }}>Definido por {d.resolvido_por_nome} em {fmtDataHora(d.resolvido_em)} · bipada em {fmtData(d.bipado_em)}</div></div>
-                <div className="acoes"><button className="btn primario peq" onClick={async () => {
-                  if (await confirmar(`Confirmar que ${d.serial} foi tratada: "${d.destino}"?`)) { await confirmarDecisaoSc(user, d); recarregar() }
-                }}>Feito</button></div>
+                <div><b className="mono">{d.serial}</b> ({d.modelo}){d.cliente && <> · {d.cliente}</>} ·{' '}
+                  {d.pedido_id ? <b>Analisar no pedido <span className="mono">{d.pedido_numero}</span></b> : <b>{d.destino}</b>}
+                  <div className="muted" style={{ fontSize: 13 }}>
+                    {d.pedido_id ? 'Pegue a peça separada como sem conhecimento e faça a análise. Este aviso sai sozinho quando a peça for analisada. ' : ''}
+                    Definido por {d.resolvido_por_nome} em {fmtDataHora(d.resolvido_em)} · bipada em {fmtData(d.bipado_em)}</div></div>
+                <div className="acoes">{d.pedido_id
+                  ? <button className="btn primario peq" onClick={() => { guardar.set('sz_analise_pedido', d.pedido_id); irPara('analise') }}>Ir para a análise →</button>
+                  : <button className="btn primario peq" onClick={async () => {
+                    if (await confirmar(`Confirmar que ${d.serial} foi tratada: "${d.destino}"?`)) { await confirmarDecisaoSc(user, d); recarregar() }
+                  }}>Feito</button>}</div>
               </div>
             ))}
           </div>
