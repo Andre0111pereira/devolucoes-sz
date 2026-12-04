@@ -174,7 +174,27 @@ export async function historicoSerial(serial, excetoPecaId) {
   ].sort((a, b) => String(b.data).localeCompare(String(a.data)))
 }
 
+// Ao bipar, verifica também se o ID é uma pendência de devolução de assistência (pedido AS):
+// se for, o resultado traz a pendência e ela é marcada como devolvida.
 export async function biparPeca(user, serialBruto, pedidoFocoId, loteFocoId) {
+  const r = await biparPecaBase(user, serialBruto, pedidoFocoId, loteFocoId)
+  if (!r?.serial) return r
+  const pend = await pendenciaDoSerial(r.serial)
+  if (pend) {
+    r.pendencia = pend
+    if (!pend.devolvido_em) { // a peça chegou fisicamente: a pendência está resolvida
+      const ref = r.pedido?.numero || r.lote?.numero || (r.tipo === 'sem_conhecimento' ? 'Sem conhecimento' : 'Bipagem')
+      try {
+        await db.update('pendencias_assist', pend.id, { devolvido_em: agora(), devolvido_por_nome: user.nome, devolvido_ref: ref })
+        await auditar(user, `Devolução da assistência ${pend.pedido_as || ''}: ${r.serial} voltou (${pend.cliente || 'cliente'})`, 'pendencia', pend.id)
+        r.pendencia = { ...pend, baixada_agora: true, devolvido_ref: ref }
+      } catch (e) { console.warn('Falha ao dar baixa na pendência', e) }
+    }
+  }
+  return r
+}
+
+async function biparPecaBase(user, serialBruto, pedidoFocoId, loteFocoId) {
   const serial = serialBruto.trim().toUpperCase()
   if (!serial) return null
   const todas = await db.list('pecas', { serial })
@@ -613,6 +633,37 @@ export async function salvarGarantiaCliente(user, cliente, dias) {
 export async function importarSaidas(user, linhas) {
   await db.upsert('saidas', linhas, 'serial')
   await auditar(user, `Importou ${linhas.length} data(s) de saída`, 'saidas')
+}
+
+// ---------------- Pendências de devolução das assistências ----------------
+// Sem a tabela no banco (sistema antigo), as funções simplesmente não encontram nada.
+export async function pendenciaDoSerial(serial) {
+  try {
+    const s = String(serial || '').trim().toUpperCase()
+    if (!s) return null
+    const [p] = await db.list('pendencias_assist', { serial: s })
+    return p || null
+  } catch { return null }
+}
+
+export async function listarPendencias() {
+  try { return await db.list('pendencias_assist') } catch (e) { return { erro: e.message } }
+}
+
+export async function importarPendencias(user, linhas, substituir) {
+  if (substituir) {
+    const novos = new Set(linhas.map((l) => l.serial))
+    const antigas = await db.list('pendencias_assist')
+    for (const a of antigas) if (!a.devolvido_em && !novos.has(a.serial)) await db.remove('pendencias_assist', a.id)
+  }
+  // Não apaga a baixa de quem já voltou: só atualiza os dados do pedido.
+  await db.upsert('pendencias_assist', linhas.map((l) => ({ ...l, importado_em: agora() })), 'serial')
+  await auditar(user, `Importou ${linhas.length} pendência(s) de devolução de assistência${substituir ? ' (lista substituída)' : ''}`, 'pendencias_assist')
+}
+
+export async function desfazerBaixaPendencia(user, pend) {
+  await db.update('pendencias_assist', pend.id, { devolvido_em: null, devolvido_por_nome: null, devolvido_ref: null })
+  await auditar(user, `Desfez a baixa da pendência ${pend.serial} (${pend.pedido_as || ''})`, 'pendencia', pend.id)
 }
 
 export const listar = (t, m) => db.list(t, m)

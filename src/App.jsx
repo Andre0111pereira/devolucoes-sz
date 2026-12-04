@@ -14,12 +14,14 @@ import PedidosLab from './pages/PedidosLab.jsx'
 import Destinacao from './pages/Destinacao.jsx'
 import Indicadores from './pages/Indicadores.jsx'
 import Configuracoes from './pages/Configuracoes.jsx'
+import Pendencias from './pages/Pendencias.jsx'
 import Dialogos from './Dialogos.jsx'
 
 const ABAS = [
   { id: 'abrir', nome: 'Abrir pedido', perfis: ['suporte', 'gestao'], C: AbrirPedido },
   { id: 'suporte', nome: 'Painel do Suporte', perfis: ['suporte', 'gestao'], C: PainelSuporte },
   { id: 'bipagem', nome: 'Bipagem e recebimento', perfis: ['laboratorio', 'gestao'], C: Bipagem },
+  { id: 'pendencias', nome: 'Pendências de assistência', perfis: ['suporte', 'laboratorio', 'gestao'], C: Pendencias },
   { id: 'analise', nome: 'Análise e baixa', perfis: ['laboratorio', 'gestao'], C: Analise },
   { id: 'destinacao', nome: 'Destinação final', perfis: ['laboratorio', 'gestao'], C: Destinacao },
   { id: 'pedidos', nome: 'Pedidos e laudos', perfis: ['laboratorio'], C: PedidosLab },

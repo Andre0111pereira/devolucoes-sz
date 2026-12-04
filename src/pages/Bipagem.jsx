@@ -16,6 +16,27 @@ function bipe(ok) {
   } catch { /* sem som */ }
 }
 
+// Aviso quando o ID bipado é uma pendência de devolução de assistência (pedido AS).
+function AvisoPendencia({ p }) {
+  if (!p) return null
+  const ja = p.devolvido_em && !p.baixada_agora
+  return (
+    <div className={'alerta ' + (ja ? 'warn' : 'ok')} style={{ marginTop: 10, display: 'block', fontSize: 15 }}>
+      <div><b>{ja ? '↺ ID de assistência que já tinha sido bipado' : '★ Pendência de assistência: esta peça estava faltando voltar'}</b></div>
+      <div style={{ marginTop: 4 }}>
+        Pedido <b className="mono">{p.pedido_as || '—'}</b> · cliente <b>{p.cliente || '—'}</b>
+        {p.data_pedido && <> · pedido de {fmtData(p.data_pedido)}</>}
+        {p.comercial && <> · comercial {p.comercial}</>}
+      </div>
+      <div className="muted" style={{ fontSize: 13, marginTop: 2 }}>
+        {ja ? <>Baixa feita em {fmtDataHora(p.devolvido_em)}{p.devolvido_ref && ` (${p.devolvido_ref})`}{p.devolvido_por_nome && ` por ${p.devolvido_por_nome}`}.</>
+          : <>Baixa registrada agora na aba Pendências de assistência{p.devolvido_ref && ` · ${p.devolvido_ref}`}.</>}
+        {p.situacao && <> · No Sitallcom: {p.situacao}{p.conta_atual && ` (${p.conta_atual})`}</>}
+      </div>
+    </div>
+  )
+}
+
 function Historico({ itens }) {
   if (!itens?.length) return <p className="muted" style={{ margin: '8px 0 0' }}>Primeira vez que esta peça volta.</p>
   const n = itens.length
@@ -144,10 +165,10 @@ export default function Bipagem({ irPara }) {
     if (r.tipo === 'lote_ok') { setFocoLoteId(r.lote.id); setFocoId(null); focoRef.current = { pedido: null, lote: r.lote.id } }
   }
 
-  const registrarLog = (r) => setLog((l) => [{ em: new Date(), serial: r.serial, tipo: r.tipo, pedido: r.pedido?.numero || r.lote?.numero }, ...l].slice(0, 50))
+  const registrarLog = (r) => setLog((l) => [{ em: new Date(), serial: r.serial, tipo: r.tipo, pedido: r.pedido?.numero || r.lote?.numero, pend: r.pendencia?.pedido_as }, ...l].slice(0, 50))
   const acao = async (fn) => {
     setOcupado(true)
-    try { const r = await fn(); if (r) { setRes(r); focar(r); registrarLog(r); bipe(r.tipo === 'ok' || r.tipo === 'lote_ok') } recarregar() }
+    try { const r = await fn(); if (r) { if (!r.pendencia && res?.pendencia && res.serial === r.serial) r.pendencia = res.pendencia; setRes(r); focar(r); registrarLog(r); bipe(r.tipo === 'ok' || r.tipo === 'lote_ok') } recarregar() }
     catch (er) { setRes({ tipo: 'erro', serial: res?.serial, msg: er.message }); bipe(false) }
     setOcupado(false)
   }
@@ -196,6 +217,8 @@ export default function Bipagem({ irPara }) {
             <input ref={inp} type="text" className="bip-input" value={valor} onChange={(e) => setValor(e.target.value)}
               placeholder="Bipe o ID da peça…" autoFocus onBlur={() => setTimeout(() => !document.querySelector('.fundo-modal') && document.activeElement === document.body && inp.current?.focus(), 100)} />
           </form>
+
+          {res?.pendencia && <AvisoPendencia p={res.pendencia} />}
 
           {res?.tipo === 'ok' && (
             <div className="resultado ok">
@@ -284,7 +307,7 @@ export default function Bipagem({ irPara }) {
           <h2>Últimas bipagens <small>· nesta sessão</small></h2>
           {!log.length ? <div className="vazio">Nenhuma peça bipada ainda.</div> : (
             <table><tbody>{log.map((l, i) => (
-              <tr key={i}><td>{l.em.toLocaleTimeString('pt-BR')}</td><td className="mono">{l.serial}</td><td>{l.pedido || '—'}</td>
+              <tr key={i}><td>{l.em.toLocaleTimeString('pt-BR')}</td><td className="mono">{l.serial}</td><td>{l.pedido || '—'}{l.pend && <> <span className="badge b-ok" title={'Pendência de assistência ' + l.pend}>Assist. {l.pend}</span></>}</td>
                 <td>{l.tipo === 'ok' ? <Badge s="Boa">Recebida</Badge> : l.tipo === 'repetida' ? <Badge s="Enviado">Repetida</Badge> : l.tipo === 'escolher_pedido' ? <Badge s="Enviado">Escolher pedido</Badge> : l.tipo === 'lote_ok' ? <Badge s="Recebida">Sem pedido (lote)</Badge> : l.tipo === 'erro' ? <Badge s="Ruim">Não gravada</Badge> : <Badge s="Ruim">Sem conhecimento</Badge>}</td></tr>
             ))}</tbody></table>
           )}
