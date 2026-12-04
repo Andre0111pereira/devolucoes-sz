@@ -18,6 +18,34 @@ import Pendencias from './pages/Pendencias.jsx'
 import JaVoltaram from './pages/JaVoltaram.jsx'
 import Dialogos from './Dialogos.jsx'
 
+// Avisa quando há uma versão nova publicada (a aba aberta continua rodando a antiga até recarregar).
+const scriptAtual = () => document.querySelector('script[type="module"][src*="assets/"]')?.getAttribute('src')
+function AvisoNovaVersao() {
+  const [nova, setNova] = useState(false)
+  useEffect(() => {
+    const atual = scriptAtual()
+    if (!atual || import.meta.env.DEV) return
+    const checar = async () => {
+      try {
+        const html = await (await fetch(`./index.html?v=${Date.now()}`, { cache: 'no-store' })).text()
+        const m = html.match(/src="([^"]*assets\/[^"]+\.js)"/)
+        if (m && m[1] !== atual) setNova(true)
+      } catch { /* sem rede: tenta de novo depois */ }
+    }
+    const t = setInterval(checar, 2 * 60 * 1000)
+    const aoVoltar = () => document.visibilityState === 'visible' && checar()
+    document.addEventListener('visibilitychange', aoVoltar)
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', aoVoltar) }
+  }, [])
+  if (!nova) return null
+  return (
+    <div className="alerta info" style={{ margin: '8px 16px', display: 'flex', alignItems: 'center', gap: 12 }}>
+      <div><b>Há uma versão nova do sistema.</b> Clique em Atualizar para carregar as novidades.</div>
+      <div className="acoes"><button className="btn primario peq" onClick={() => location.reload()}>Atualizar</button></div>
+    </div>
+  )
+}
+
 const ABAS = [
   { id: 'abrir', nome: 'Abrir pedido', perfis: ['suporte', 'gestao'], C: AbrirPedido },
   { id: 'suporte', nome: 'Painel do Suporte', perfis: ['suporte', 'gestao'], C: PainelSuporte },
@@ -146,6 +174,8 @@ function Casca() {
     dados.pedidos.filter((p) => p.status === 'Pendente de chegada' && diasParado(p) > dados.cfg.dias_alerta_parado).length +
     dados.pedidos.filter((p) => p.status === 'Análise concluída').length
   const aguardandoDestino = dados.pedidos.filter((p) => p.status === 'Aguardando destinação').length
+  const instrucoesLab = dados.semConhecimento.filter((s) => s.status === 'Aguardando laboratório' ||
+    (s.status === 'Resolvido' && s.pedido_id && dados.pecas.some((p) => p.pedido_id === s.pedido_id && p.serial === s.serial && p.status === 'Recebida'))).length
   const C = aba.C
   return (
     <div className="app">
@@ -168,9 +198,11 @@ function Casca() {
             {a.nome}
             {a.id === 'suporte' && alertasSuporte > 0 && <span className="badge b-bad">{alertasSuporte}</span>}
             {a.id === 'destinacao' && aguardandoDestino > 0 && <span className="badge b-warn">{aguardandoDestino}</span>}
+            {a.id === 'bipagem' && instrucoesLab > 0 && <span className="badge b-warn" title="Instruções do Suporte para peças sem conhecimento">{instrucoesLab}</span>}
           </button>
         ))}
       </nav>
+      <AvisoNovaVersao />
       <C irPara={irPara} />
       <VisualizadorLaudo />
     </div>

@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react'
 import { useApp } from '../contexto.jsx'
 import { Badge, Foto, Fotos, ListaAnexos, Modal, Reportado, abrirLaudo, mostrarLaudo } from '../componentes.jsx'
 import { concluirAnalise, concluirRecebimento, desfazerAnalise, marcarBoas, registrarRuim, salvarDadosAnalise } from '../lib/api.js'
-import { ETAPA, aguardandoIds, analiseFechada, diasParado, fmtData, fotosDe, textoEsperada, totaisPorModelo } from '../lib/regras.js'
+import { ETAPA, aguardandoIds, analiseFechada, diasParado, fmtData, fotosDe, parseIds, textoEsperada, totaisPorModelo } from '../lib/regras.js'
 import { avisar, confirmar, guardar } from '../lib/dialogos.js'
 
 // Data/hora no formato do campo do navegador (AAAA-MM-DDTHH:mm), no fuso local.
@@ -118,6 +118,25 @@ export default function Analise() {
   const escolher = (id) => { setSelId(id); guardar.set('sz_analise_pedido', id); setMarcadas(new Set()) }
   const alternar = (id) => setMarcadas((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
   const marcadasValidas = aAnalisar.filter((p) => marcadas.has(p.id)).map((p) => p.id)
+  // Bipar (ou colar) as peças sem anomalia: cada ID lido fica marcado na lista.
+  const [leitura, setLeitura] = useState('')
+  const [retBip, setRetBip] = useState(null)
+  const biparBoas = (e) => {
+    e.preventDefault()
+    const { ids } = parseIds(leitura)
+    setLeitura('')
+    if (!ids.length) return
+    const achadas = [], jaAnalisadas = [], fora = []
+    let ultimo = ''
+    for (const id of ids) {
+      const p = aAnalisar.find((x) => x.serial === id)
+      if (p) { achadas.push(p.id); ultimo = id }
+      else if (analisadas.some((x) => x.serial === id)) jaAnalisadas.push(id)
+      else fora.push(id)
+    }
+    if (achadas.length) setMarcadas((m) => new Set([...m, ...achadas]))
+    setRetBip({ ok: achadas.length, jaAnalisadas, fora, ultimo })
+  }
 
   const concluir = async () => {
     if (aAnalisar.length) return avisar(`Ainda há ${aAnalisar.length} peça(s) recebida(s) sem análise.`)
@@ -194,10 +213,24 @@ export default function Analise() {
                   {marcadasValidas.length === aAnalisar.length && aAnalisar.length ? 'Desmarcar todas' : 'Selecionar todas'}
                 </button>
                 <button className="btn ok" disabled={!marcadasValidas.length || ocupado} onClick={async () => {
-                  setOcupado(true); await marcarBoas(user, sel.id, marcadasValidas); setMarcadas(new Set()); recarregar(); setOcupado(false)
+                  setOcupado(true); await marcarBoas(user, sel.id, marcadasValidas); setMarcadas(new Set()); setRetBip(null); recarregar(); setOcupado(false)
                 }}>✓ Sem anomalia ({marcadasValidas.length})</button>
               </div>
             </div>
+            {aAnalisar.length > 0 && (
+              <form onSubmit={biparBoas} style={{ marginBottom: 10 }}>
+                <input type="text" className="bip-input" value={leitura} onChange={(e) => setLeitura(e.target.value)}
+                  placeholder="Bipe (ou cole) as peças SEM ANOMALIA: elas ficam marcadas. Depois clique em ✓ Sem anomalia." />
+                {retBip && (
+                  <div className={'alerta ' + (retBip.fora.length || retBip.jaAnalisadas.length ? 'warn' : 'ok')} style={{ marginTop: 6, display: 'block' }}>
+                    {retBip.ok > 0 && <>{retBip.ok} marcada(s){retBip.ok === 1 && <> (<span className="mono">{retBip.ultimo}</span>)</>}. </>}
+                    {retBip.jaAnalisadas.length > 0 && <>Já analisada(s): <span className="mono">{retBip.jaAnalisadas.join(', ')}</span>. </>}
+                    {retBip.fora.length > 0 && <>Não é deste pedido: <span className="mono">{retBip.fora.join(', ')}</span>.</>}
+                    {' '}Total marcado: <b>{marcadasValidas.length}</b> de {aAnalisar.length}.
+                  </div>
+                )}
+              </form>
+            )}
             {!aAnalisar.length ? <div className="vazio">Todas as peças recebidas já foram analisadas.</div> : (
               <div className="tabela-rolagem">
                 <table>
