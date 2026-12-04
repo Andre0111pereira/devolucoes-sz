@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { useApp } from '../contexto.jsx'
 import { Badge } from '../componentes.jsx'
-import { desfazerBaixaPendencia, importarPendencias, listarPendencias } from '../lib/api.js'
+import { desfazerBaixaPendencia, listarPendencias } from '../lib/api.js'
 import { baixarCsv, diasEntre, fmtData, fmtDataHora } from '../lib/regras.js'
 import { confirmar } from '../lib/dialogos.js'
 
@@ -48,9 +48,6 @@ export default function Pendencias() {
   const [busca, setBusca] = useState('')
   const [filtroStatus, setFiltroStatus] = useState('Pendente')
   const [cliente, setCliente] = useState('')
-  const [txt, setTxt] = useState('')
-  const [substituir, setSubstituir] = useState(true)
-  const [resImp, setResImp] = useState(null)
   const gestao = user.perfil === 'gestao'
 
   const carregar = async () => {
@@ -143,27 +140,6 @@ export default function Pendencias() {
           {filtrada.length > 1000 && <div className="muted" style={{ marginTop: 8 }}>Mostrando 1.000 de {filtrada.length}. Use a busca ou baixe a lista completa.</div>}
         </div>
       </div>
-
-      {gestao && (
-        <div className="card">
-          <h2>Importar lista de pendências <small>· Gestão</small></h2>
-          <p className="muted">Abra o CSV gerado do cruzamento (planilha de Pedidos × Sitallcom) ou cole as linhas no formato <span className="mono">ID;Pedido AS;Cliente;Data do pedido;Situação;Conta atual;Comercial;Retorno</span>. A coluna Retorno é opcional: preenchida (ex.: Em posse da Santos &amp; Zanon), o ID vai para a aba Retornos concluídos. As baixas já feitas são mantidas.</p>
-          <textarea className="mono" value={txt} onChange={(e) => setTxt(e.target.value)} placeholder={'ID;Pedido AS;Cliente;Data do pedido;Situação;Conta atual;Comercial\n2010036894;2291-06112025-AS1;CLIENTE X;06/11/2025;Ativo na conta do cliente;CLIENTE X;FULANO'} />
-          <div className="chips" style={{ marginTop: 10, alignItems: 'center' }}>
-            <label className="btn">Abrir arquivo CSV…<input type="file" accept=".csv,.txt" hidden onChange={async (e) => { const f = e.target.files[0]; if (f) setTxt(await f.text()); e.target.value = '' }} /></label>
-            <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}><input type="checkbox" checked={substituir} onChange={(e) => setSubstituir(e.target.checked)} /> Substituir a lista (remove pendências em aberto que não estão no arquivo; não mexe nas que já voltaram)</label>
-            <button className="btn primario" disabled={!txt.trim()} onClick={async () => {
-              const r = lerPendencias(txt)
-              if (!r.ok.length) return setResImp(r)
-              if (!(await confirmar(`Importar ${r.ok.length} pendência(s)${substituir ? ' substituindo a lista atual' : ''}?`))) return
-              try { await importarPendencias(user, r.ok, substituir); setResImp(r); setTxt(''); carregar() } catch (er) { setResImp({ ...r, falha: er.message }) }
-            }}>Importar</button>
-            {resImp && <span className={resImp.erros.length || resImp.falha ? 'badge b-warn' : 'badge b-ok'}>{resImp.falha ? 'Falhou' : `${resImp.ok.length} importada(s)`}{resImp.erros.length ? ` · ${resImp.erros.length} linha(s) ignorada(s)` : ''}</span>}
-          </div>
-          {resImp?.falha && <div className="alerta bad" style={{ marginTop: 10 }}>{resImp.falha}</div>}
-          {resImp?.erros.length > 0 && <div className="alerta warn" style={{ marginTop: 10 }}>Linhas não reconhecidas: {resImp.erros.slice(0, 5).join(' | ')}{resImp.erros.length > 5 && '…'}</div>}
-        </div>
-      )}
     </>
   )
 }
