@@ -1,29 +1,72 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { useApp } from '../contexto.jsx'
 import { Badge, DetalhePedido, DiasParado, Modal, abrirLaudo, mostrarLaudo } from '../componentes.jsx'
-import { gerarLaudo, registrarTratativa, resolverSemConhecimento } from '../lib/api.js'
+import { ACOES_SC, gerarLaudo, pendenciaDoSerial, registrarTratativa, resolverSemConhecimento } from '../lib/api.js'
 import { BadgeLote, DetalheLoteSc, resumoTotais } from './LotesSc.jsx'
-import { ETAPA, STATUS, TRATATIVAS, aguardandoIds, diasParado, fmtData, fmtDataHora, textoEsperada } from '../lib/regras.js'
+import { ETAPA, STATUS, TRATATIVAS, aguardandoIds, analiseFechada, diasParado, fmtData, fmtDataHora, textoEsperada } from '../lib/regras.js'
 import { avisar } from '../lib/dialogos.js'
 
 function ResolverSC({ reg, onClose }) {
   const { user, dados, recarregar } = useApp()
-  const [cliente, setCliente] = useState('')
-  const [destino, setDestino] = useState('')
+  const [pend, setPend] = useState(null)
+  const [acao, setAcao] = useState('')
+  const [cliente, setCliente] = useState(reg.cliente || '')
+  const [pedidoId, setPedidoId] = useState('')
+  const [tipo, setTipo] = useState('DEV')
+  const [retornavel, setRetornavel] = useState(true)
+  const [obs, setObs] = useState('')
+  const [erro, setErro] = useState('')
+  const [salvando, setSalvando] = useState(false)
+  // ID de assistência (pedido AS): já sugere cliente e um pedido de assistência.
+  useEffect(() => { pendenciaDoSerial(reg.serial).then((p) => {
+    if (!p) return
+    setPend(p); setCliente((c) => c || p.cliente || ''); setTipo('AST'); setAcao((a) => a || 'novo_pedido')
+  }) }, [reg.serial])
+  const c = cliente.trim().toLowerCase()
+  const pedidosAbertos = dados.pedidos.filter((p) => !analiseFechada(p) && (!c || p.cliente.toLowerCase().includes(c)))
+    .sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)))
+  const vaiParaPedido = acao === 'pedido_existente' || acao === 'novo_pedido'
+  const pronto = acao && (acao === 'pedido_existente' ? pedidoId : acao === 'novo_pedido' ? cliente.trim() : acao === 'outro' ? obs.trim() : true)
   return (
-    <Modal titulo={`Peça sem conhecimento · ${reg.serial}`} onClose={onClose} largura={560}>
+    <Modal titulo={`Peça sem conhecimento · ${reg.serial}`} onClose={onClose} largura={620}>
       <p className="muted">Bipada em {fmtDataHora(reg.bipado_em)} por {reg.bipado_por_nome} · modelo {reg.modelo}</p>
+      {pend && <div className="alerta info" style={{ display: 'block' }}><b>Equipamento de assistência:</b> pedido <span className="mono">{pend.pedido_as || '—'}</span> · cliente <b>{pend.cliente || '—'}</b>.</div>}
+      {reg.destino && <div className="alerta warn" style={{ display: 'block' }}>Anotação anterior: {reg.destino}</div>}
       <div className="grid">
-        <label className="campo">Cliente identificado
-          <input type="text" list="cli-sc" value={cliente} onChange={(e) => setCliente(e.target.value)} autoFocus />
-          <datalist id="cli-sc">{dados.clientes.map((c) => <option key={c.id} value={c.nome} />)}</datalist>
+        <label className="campo">Cliente
+          <input type="text" list="cli-sc" value={cliente} onChange={(e) => { setCliente(e.target.value); setPedidoId('') }} autoFocus />
+          <datalist id="cli-sc">{dados.clientes.map((x) => <option key={x.id} value={x.nome} />)}</datalist>
         </label>
-        <label className="campo">Destino definido
-          <input type="text" value={destino} onChange={(e) => setDestino(e.target.value)} placeholder="Ex.: incluir em novo pedido de devolução, devolver ao cliente…" />
-        </label>
-        <div><button className="btn primario" disabled={!cliente || !destino} onClick={async () => {
-          await resolverSemConhecimento(user, reg.id, { cliente, destino }); recarregar(); onClose()
-        }}>Marcar como resolvido</button></div>
+        <div className="campo"><span>O que fazer com a peça</span>
+          <div className="chips">{Object.entries(ACOES_SC).map(([k, v]) => (
+            <button key={k} type="button" className={'btn peq' + (acao === k ? ' primario' : '')} onClick={() => setAcao(k)}>{v}</button>
+          ))}</div>
+        </div>
+        {acao === 'pedido_existente' && (
+          <label className="campo">Pedido em aberto{c && ' do cliente'}
+            <select value={pedidoId} onChange={(e) => setPedidoId(e.target.value)}>
+              <option value="">{pedidosAbertos.length ? 'Escolha…' : 'Nenhum pedido em aberto' + (c ? ' para esse cliente' : '')}</option>
+              {pedidosAbertos.map((p) => <option key={p.id} value={p.id}>{p.numero} · {p.cliente} · {p.status}</option>)}
+            </select>
+          </label>
+        )}
+        {acao === 'novo_pedido' && (
+          <div className="form-linha">
+            <label className="campo">Tipo<select value={tipo} onChange={(e) => setTipo(e.target.value)}><option value="DEV">Devolução (DEV)</option><option value="AST">Assistência (AST)</option></select></label>
+            <label className="campo" style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><input type="checkbox" checked={retornavel} onChange={(e) => setRetornavel(e.target.checked)} /> Retornável</label>
+          </div>
+        )}
+        {acao && <label className="campo">{acao === 'outro' ? 'O que o laboratório deve fazer' : 'Observação (opcional)'}
+          <input type="text" value={obs} onChange={(e) => setObs(e.target.value)} placeholder={acao === 'devolver' ? 'Ex.: enviar pela transportadora X, endereço…' : ''} /></label>}
+        {acao && <div className="muted" style={{ fontSize: 13 }}>
+          {vaiParaPedido ? 'A peça entra no pedido já recebida e aparece para o laboratório em Análise e baixa.' : 'O laboratório recebe a instrução na Bipagem e confirma quando fizer.'}
+        </div>}
+        {erro && <div className="alerta bad">{erro}</div>}
+        <div><button className="btn primario" disabled={!pronto || salvando} onClick={async () => {
+          setSalvando(true); setErro('')
+          try { await resolverSemConhecimento(user, reg, { acao, cliente, pedidoId, tipo, retornavel, obs }); recarregar(); onClose() }
+          catch (e) { setErro(e.message); setSalvando(false) }
+        }}>{salvando ? 'Salvando…' : vaiParaPedido ? 'Confirmar e enviar à Análise' : 'Enviar instrução ao laboratório'}</button></div>
       </div>
     </Modal>
   )
@@ -136,7 +179,7 @@ export default function PainelSuporte({ irPara }) {
           ))}
           {scAbertos.map((s) => (
             <div key={s.id} className="alerta bad">
-              <div><b>Peça sem conhecimento:</b> <span className="mono">{s.serial}</span> ({s.modelo}) bipada em {fmtDataHora(s.bipado_em)} por {s.bipado_por_nome}. Identifique o cliente e defina o destino.</div>
+              <div><b>Peça sem conhecimento:</b> <span className="mono">{s.serial}</span> ({s.modelo}) bipada em {fmtDataHora(s.bipado_em)} por {s.bipado_por_nome}. Identifique o cliente e defina o que fazer.</div>
               <div className="acoes"><button className="btn peq" onClick={() => setSc(s)}>Resolver</button></div>
             </div>
           ))}

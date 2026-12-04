@@ -50,7 +50,7 @@ function limparAtendimento(v = {}) {
 }
 
 export async function criarPedido(user, { tipo, cliente, retornavel, observacao, problemaReportado, atendimento, anexos = [], clienteSemNf,
-  idsNaChegada = false, qtdEstimada, clienteSemIds, origemLote, itens }) {
+  idsNaChegada = false, qtdEstimada, clienteSemIds, origemLote, origem, itens }) {
   if (!itens.length && !idsNaChegada && !origemLote) throw new Error('Informe ao menos um ID de peça, ou marque que os IDs serão identificados na chegada.')
   const dadosAtendimento = limparAtendimento(atendimento || {})
   const semModelo = itens.filter((i) => !i.modelo || i.modelo === NAO_IDENTIFICADO)
@@ -73,6 +73,7 @@ export async function criarPedido(user, { tipo, cliente, retornavel, observacao,
     numero: num.numero, tipo, ano: num.ano, seq: num.seq, cliente: nomeCliente, retornavel,
     ...dadosAtendimento,
     lote_sc_id: origemLote?.id || null, processo_externo: origemLote?.processo_externo || null,
+    ...(origem ? { origem } : {}),
     ids_na_chegada: !!idsNaChegada, qtd_estimada: idsNaChegada && Number(qtdEstimada) > 0 ? Number(qtdEstimada) : null, recebimento_fechado: false,
     observacao: observacao || null, problema_reportado: problemaReportado?.trim() || null, status: 'Pendente de chegada', qtd_esperada: itens.length, qtd_recebida: 0,
     criado_por: db.modo === 'supabase' ? user.id : null, criado_por_nome: user.nome, criado_em: agora(),
@@ -245,6 +246,11 @@ async function biparPecaBase(user, serialBruto, pedidoFocoId, loteFocoId) {
     }
   }
 
+  // ID com pendência de retorno de assistência em aberto: cliente e pedido AS já são conhecidos,
+  // então a peça entra direto num pedido de retorno daquele cliente e segue para a Análise.
+  const pend = await pendenciaDoSerial(serial)
+  if (pend && !pend.devolvido_em && !pend.retorno) return receberRetornoAssistencia(user, serial, pend)
+
   // Existem pedidos aguardando IDs: pergunta antes de criar "sem conhecimento" (evita alerta falso ao Suporte).
   const aguardando = await pedidosAguardandoIds()
   const lotesRecebendo = await lotesScAbertos(false)
@@ -261,15 +267,31 @@ export async function pedidosAguardandoIds() {
     .sort((a, b) => String(a.criado_em).localeCompare(String(b.criado_em)))
 }
 
-async function incluirPecaNoPedido(user, serial, pedido) {
+async function incluirPecaNoPedido(user, serial, pedido, problema) {
   const garantia = await garantiaDe(serial, pedido.cliente)
   const [peca] = await db.insert('pecas', {
     pedido_id: pedido.id, serial, modelo: modeloPorId(serial), status: 'Recebida', recebido_em: agora(), recebido_por_nome: user.nome,
-    garantia: garantia.status, problema_reportado: pedido.problema_reportado || null,
+    garantia: garantia.status, problema_reportado: problema || pedido.problema_reportado || null,
   })
   const atualizado = await recalcularPedido(pedido.id)
   await auditar(user, `Bipou ${serial} e incluiu no pedido ${pedido.numero} (IDs identificados na chegada)`, 'peca', peca.id)
   return { peca, pedido: atualizado, garantia }
+}
+
+export const ORIGEM_ASSIST = 'Retorno de assistência'
+
+// Usa o pedido de retorno de assistência em aberto do cliente (caixa sendo recebida) ou abre um novo.
+async function receberRetornoAssistencia(user, serial, pend) {
+  const cliente = (pend.cliente || '').trim() || 'Cliente não identificado'
+  const abertos = (await db.list('pedidos', { cliente }))
+    .filter((p) => p.origem === ORIGEM_ASSIST && p.ids_na_chegada && !p.recebimento_fechado && !analiseFechada(p))
+    .sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)))
+  const pedido = abertos[0] || await criarPedido(user, {
+    tipo: 'AST', cliente, retornavel: true, idsNaChegada: true, itens: [], origem: ORIGEM_ASSIST,
+    observacao: `Retorno de assistência (pedido ${pend.pedido_as || '—'}). Aberto automaticamente na bipagem do laboratório.`,
+  })
+  const r = await incluirPecaNoPedido(user, serial, pedido, `Retorno da assistência ${pend.pedido_as || ''}`.trim())
+  return { tipo: 'ok', adicionada: true, assistencia: true, pedidoNovo: !abertos.length, serial, ...r, historico: await historicoSerial(serial, r.peca.id) }
 }
 
 // Laboratório confirma que a peça é do pedido que aguardava IDs.
@@ -450,7 +472,7 @@ export async function cancelarLoteSc(user, loteId, motivo) {
 
 // Peça sem pedido aberto → registro "sem conhecimento" + alerta ao Suporte.
 export async function registrarSemConhecimento(user, serial) {
-  const existentes = await db.list('sem_conhecimento', { serial, status: 'Aberto' })
+  const existentes = await db.list('sem_conhecimento', { serial, status: ['Aberto', 'Aguardando laboratório'] })
   if (existentes.length) return { tipo: 'sem_conhecimento', serial, novo: false, registro: existentes[0], historico: await historicoSerial(serial) }
   const modelo = modeloPorId(serial)
   const [registro] = await db.insert('sem_conhecimento', { serial, modelo, status: 'Aberto', bipado_em: agora(), bipado_por_nome: user.nome })
@@ -461,9 +483,59 @@ export async function registrarSemConhecimento(user, serial) {
   return { tipo: 'sem_conhecimento', serial, novo: true, registro, historico: await historicoSerial(serial) }
 }
 
-export async function resolverSemConhecimento(user, id, { cliente, destino }) {
-  await db.update('sem_conhecimento', id, { status: 'Resolvido', cliente, destino, resolvido_em: agora(), resolvido_por_nome: user.nome })
-  await auditar(user, 'Resolveu registro sem conhecimento', 'sem_conhecimento', id, { cliente, destino })
+// Decisão do Suporte para a peça sem conhecimento. Toda opção volta para o laboratório:
+//  - incluir em pedido aberto / abrir pedido: a peça entra no pedido já recebida e vai para a Análise;
+//  - devolver, descartar ou outro: o laboratório vê a instrução na Bipagem e confirma quando fizer.
+export const ACOES_SC = {
+  pedido_existente: 'Incluir em pedido aberto',
+  novo_pedido: 'Abrir pedido com esta peça',
+  devolver: 'Devolver ao cliente',
+  descarte: 'Descartar',
+  outro: 'Outro (descrever)',
+}
+
+async function receberPecaSc(user, reg, pedido, problema) {
+  const garantia = await garantiaDe(reg.serial, pedido.cliente)
+  const campos = { status: 'Recebida', recebido_em: reg.bipado_em || agora(), recebido_por_nome: reg.bipado_por_nome || user.nome, garantia: garantia.status }
+  const esperada = (await db.list('pecas', { serial: reg.serial })).find((p) => p.pedido_id === pedido.id && p.status === 'Esperada')
+  if (esperada) await db.update('pecas', esperada.id, campos)
+  else await db.insert('pecas', { pedido_id: pedido.id, serial: reg.serial, modelo: reg.modelo || modeloPorId(reg.serial),
+    problema_reportado: problema || pedido.problema_reportado || null, ...campos })
+}
+
+export async function resolverSemConhecimento(user, reg, { acao, cliente, pedidoId, tipo, retornavel, obs }) {
+  const nota = obs?.trim() || ''
+  if (acao === 'pedido_existente' || acao === 'novo_pedido') {
+    let pedido
+    if (acao === 'pedido_existente') {
+      ;[pedido] = await db.list('pedidos', { id: pedidoId })
+      if (!pedido || analiseFechada(pedido)) throw new Error('Escolha um pedido em aberto.')
+    } else {
+      if (!cliente?.trim()) throw new Error('Informe o cliente.')
+      pedido = await criarPedido(user, { tipo: tipo || 'DEV', cliente, retornavel: retornavel !== false, idsNaChegada: true, itens: [],
+        observacao: `Aberto pelo Suporte para a peça sem conhecimento ${reg.serial}.${nota ? ' ' + nota : ''}` })
+    }
+    await receberPecaSc(user, reg, pedido, nota)
+    if (acao === 'novo_pedido') await db.update('pedidos', pedido.id, { recebimento_fechado: true, recebido_total_em: agora() })
+    await recalcularPedido(pedido.id)
+    const destino = `${acao === 'novo_pedido' ? 'Pedido aberto' : 'Incluída no pedido'} ${pedido.numero}${nota ? ' · ' + nota : ''}`
+    await db.update('sem_conhecimento', reg.id, { status: 'Resolvido', acao, cliente: pedido.cliente, destino, pedido_id: pedido.id, pedido_numero: pedido.numero,
+      resolvido_em: agora(), resolvido_por_nome: user.nome })
+    await auditar(user, `Peça sem conhecimento ${reg.serial}: ${destino}`, 'sem_conhecimento', reg.id)
+    return pedido
+  }
+  if (!ACOES_SC[acao]) throw new Error('Escolha o que fazer com a peça.')
+  if (acao === 'outro' && !nota) throw new Error('Descreva o que o laboratório deve fazer.')
+  const destino = acao === 'outro' ? nota : `${ACOES_SC[acao]}${nota ? ' · ' + nota : ''}`
+  await db.update('sem_conhecimento', reg.id, { status: 'Aguardando laboratório', acao, cliente: cliente?.trim() || null, destino,
+    resolvido_em: agora(), resolvido_por_nome: user.nome })
+  await auditar(user, `Peça sem conhecimento ${reg.serial}: Suporte definiu "${destino}"`, 'sem_conhecimento', reg.id)
+}
+
+// Laboratório confirma que executou a decisão do Suporte (devolveu, descartou…).
+export async function confirmarDecisaoSc(user, reg) {
+  await db.update('sem_conhecimento', reg.id, { status: 'Resolvido', lab_ciente_em: agora(), lab_ciente_por_nome: user.nome })
+  await auditar(user, `Laboratório executou a decisão para ${reg.serial}: ${reg.destino}`, 'sem_conhecimento', reg.id)
 }
 
 // ---------------- Análise ----------------

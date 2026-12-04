@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { useApp } from '../contexto.jsx'
 import { Badge } from '../componentes.jsx'
-import { biparPeca, cancelarLoteSc, removerPecaBipada, concluirLoteSc, concluirRecebimento, definirModelo, definirModeloLote, incluirListaNoLoteSc, incluirNoLoteSc, incluirNoPedidoSemIds, registrarSemConhecimento } from '../lib/api.js'
+import { biparPeca, cancelarLoteSc, confirmarDecisaoSc, removerPecaBipada, concluirLoteSc, concluirRecebimento, definirModelo, definirModeloLote, incluirListaNoLoteSc, incluirNoLoteSc, incluirNoPedidoSemIds, registrarSemConhecimento } from '../lib/api.js'
 import { MODELOS, NAO_IDENTIFICADO, aguardandoIds, analiseFechada, fmtData, fmtDataHora, parseIds, separarLeitura, textoEsperada, totaisPorModelo } from '../lib/regras.js'
 import { NovoLoteSc } from './LotesSc.jsx'
 import { avisar, confirmar, guardar } from '../lib/dialogos.js'
@@ -164,6 +164,7 @@ export default function Bipagem({ irPara }) {
   const focoLote = dados.lotesSc.find((l) => l.id === focoLoteId && l.status === 'Recebendo')
   const pecasLote = focoLote ? dados.pecas.filter((p) => p.lote_sc_id === focoLote.id && !p.pedido_id) : []
   const lotesRecebendo = dados.lotesSc.filter((l) => l.status === 'Recebendo')
+  const decisoes = dados.semConhecimento.filter((s) => s.status === 'Aguardando laboratório').sort((a, b) => String(a.resolvido_em).localeCompare(String(b.resolvido_em)))
   // Foco atual também numa referência, para as leituras em fila usarem o pedido/recebimento certo.
   focoRef.current = { pedido: focoId, lote: focoLote ? focoLoteId : null }
   const focar = (r) => {
@@ -215,6 +216,20 @@ export default function Bipagem({ irPara }) {
   return (
     <div className="grid g2" style={{ gridTemplateColumns: 'minmax(0,3fr) minmax(0,2fr)', alignItems: 'start' }}>
       <div>
+        {decisoes.length > 0 && (
+          <div className="card" style={{ borderLeft: '4px solid var(--warn, #f0a020)' }}>
+            <h2 style={{ marginBottom: 10 }}>Instruções do Suporte <small>· peças sem conhecimento</small></h2>
+            {decisoes.map((d) => (
+              <div key={d.id} className="alerta warn" style={{ background: '#fff' }}>
+                <div><b className="mono">{d.serial}</b> ({d.modelo}){d.cliente && <> · {d.cliente}</>} · <b>{d.destino}</b>
+                  <div className="muted" style={{ fontSize: 13 }}>Definido por {d.resolvido_por_nome} em {fmtDataHora(d.resolvido_em)} · bipada em {fmtData(d.bipado_em)}</div></div>
+                <div className="acoes"><button className="btn primario peq" onClick={async () => {
+                  if (await confirmar(`Confirmar que ${d.serial} foi tratada: "${d.destino}"?`)) { await confirmarDecisaoSc(user, d); recarregar() }
+                }}>Feito</button></div>
+              </div>
+            ))}
+          </div>
+        )}
         <div className="card">
           <h2>Bipagem e recebimento</h2>
           <p className="muted" style={{ marginTop: 0 }}>Bipe as peças que chegaram. O pedido é reconhecido automaticamente na primeira peça.</p>
@@ -236,6 +251,12 @@ export default function Bipagem({ irPara }) {
               </div>
               {res.lido && <div className="muted" style={{ fontSize: 13 }}>Etiqueta lida: <span className="mono">{res.lido}</span> → ID <b className="mono">{res.serial}</b></div>}
               <div className="muted">Modelo {res.peca.modelo} · pedido {res.pedido.numero}{res.garantia?.data_saida && ` · saída em ${fmtData(res.garantia.data_saida)}`}</div>
+              {res.assistencia && (
+                <div className="alerta info" style={{ marginTop: 8, display: 'block' }}>
+                  <b>Retorno de assistência:</b> {res.pedidoNovo ? 'aberto o pedido' : 'incluída no pedido'} <b className="mono">{res.pedido.numero}</b> ({res.pedido.cliente}).
+                  {' '}A peça já está em <b>Análise e baixa</b>. Ao terminar a caixa, clique em Concluir recebimento.
+                </div>
+              )}
               {res.peca.modelo === NAO_IDENTIFICADO && (
                 <div className="alerta warn" style={{ marginTop: 8, flexWrap: 'wrap' }}>
                   <div>ID sem prefixo conhecido. Qual é o modelo?</div>
@@ -277,7 +298,9 @@ export default function Bipagem({ irPara }) {
           {res?.tipo === 'sem_conhecimento' && (
             <div className="resultado sem">
               <h3>✕ <span className="mono">{res.serial}</span> sem pedido (sem conhecimento)</h3>
-              <div>{res.novo ? 'Registro criado e Suporte avisado (painel e e-mail).' : 'Esta peça já tem um registro sem conhecimento aberto; o Suporte já foi avisado.'} Separe a peça.</div>
+              {res.registro?.status === 'Aguardando laboratório'
+                ? <div>O Suporte já decidiu: <b>{res.registro.destino}</b>. Faça isso e confirme em Instruções do Suporte, no topo desta tela.</div>
+                : <div>{res.novo ? 'Registro criado e Suporte avisado (painel e e-mail).' : 'Esta peça já tem um registro sem conhecimento aberto; o Suporte já foi avisado.'} Separe a peça.</div>}
               <Historico itens={res.historico?.filter((h) => h.origem !== 'Sem conhecimento')} />
             </div>
           )}
