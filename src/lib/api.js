@@ -252,6 +252,11 @@ async function biparPecaBase(user, serialBruto, pedidoFocoId, loteFocoId) {
     return { tipo: 'repetida', serial, peca: noLote, pedido: { numero: lote.numero, cliente: lote.cliente || 'cliente não identificado' }, historico: await historicoSerial(serial, noLote.id) }
   }
 
+  // ID com pendência de retorno de assistência em aberto: cliente e pedido AS já são conhecidos,
+  // então a peça vai para o pedido de retorno DAQUELE cliente (mesmo que outro pedido esteja em foco).
+  const pend = await pendenciaDoSerial(serial)
+  if (pend && !pend.devolvido_em && !pend.retorno) return receberRetornoAssistencia(user, serial, pend)
+
   // Recebimento sem pedido (lote) em foco: a peça entra nele.
   if (loteFocoId) {
     const [lote] = await db.list('lotes_sc', { id: loteFocoId })
@@ -264,16 +269,11 @@ async function biparPecaBase(user, serialBruto, pedidoFocoId, loteFocoId) {
   // Pedido em foco aguardando IDs: a peça entra direto nele.
   if (pedidoFocoId) {
     const [foco] = await db.list('pedidos', { id: pedidoFocoId })
-    if (foco && foco.ids_na_chegada && !foco.recebimento_fechado && !analiseFechada(foco)) {
+    if (foco && foco.ids_na_chegada && !foco.recebimento_fechado && !analiseFechada(foco) && foco.origem !== ORIGEM_ASSIST) {
       const r = await incluirPecaNoPedido(user, serial, foco)
       return { tipo: 'ok', adicionada: true, serial, ...r, historico: await historicoSerial(serial, r.peca.id) }
     }
   }
-
-  // ID com pendência de retorno de assistência em aberto: cliente e pedido AS já são conhecidos,
-  // então a peça entra direto num pedido de retorno daquele cliente e segue para a Análise.
-  const pend = await pendenciaDoSerial(serial)
-  if (pend && !pend.devolvido_em && !pend.retorno) return receberRetornoAssistencia(user, serial, pend)
 
   // Existem pedidos aguardando IDs: pergunta antes de criar "sem conhecimento" (evita alerta falso ao Suporte).
   const aguardando = await pedidosAguardandoIds()
@@ -287,7 +287,7 @@ async function biparPecaBase(user, serialBruto, pedidoFocoId, loteFocoId) {
 // Pedidos abertos cujos IDs serão identificados na chegada.
 export async function pedidosAguardandoIds() {
   const lista = await db.list('pedidos', { ids_na_chegada: true })
-  return lista.filter((p) => !p.recebimento_fechado && !analiseFechada(p))
+  return lista.filter((p) => !p.recebimento_fechado && !analiseFechada(p) && p.origem !== ORIGEM_ASSIST)
     .sort((a, b) => String(a.criado_em).localeCompare(String(b.criado_em)))
 }
 
