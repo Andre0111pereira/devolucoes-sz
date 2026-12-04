@@ -186,9 +186,10 @@ export default function Analise() {
       await concluirRecebimento(user, sel.id)
     }
     if (naoChegaram.length && !await confirmar(`${naoChegaram.length} peça(s) do pedido não chegaram. Concluir a análise mesmo assim?`)) return
-    const semDescricao = analisadas.filter((p) => !p.parecer)
-    if (semDescricao.length && !await confirmar(`${semDescricao.length} equipamento(s) estão sem descrição técnica (${semDescricao.slice(0, 5).map((p) => p.serial).join(', ')}${semDescricao.length > 5 ? '…' : ''}). ` +
-      'No laudo, cada equipamento sai com a sua ficha; a descrição técnica é o texto próprio de cada um. Concluir mesmo assim?')) return
+    // Só as peças COM anomalia precisam de descrição técnica (nas boas o laudo já diz que funcionou normalmente).
+    const semDescricao = analisadas.filter((p) => p.status === 'Ruim' && !p.parecer)
+    if (semDescricao.length && !await confirmar(`${semDescricao.length} peça(s) com anomalia sem descrição técnica (${semDescricao.slice(0, 5).map((p) => p.serial).join(', ')}${semDescricao.length > 5 ? '…' : ''}). ` +
+      'A descrição explica o defeito no laudo. Para preencher, clique em Cancelar e use a coluna "Descrição técnica" da tabela Analisadas. Concluir mesmo assim?')) return
     setOcupado(true)
     try {
       const { blob } = await concluirAnalise(user, sel.id)
