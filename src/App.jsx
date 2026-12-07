@@ -16,6 +16,7 @@ import Indicadores from './pages/Indicadores.jsx'
 import Configuracoes from './pages/Configuracoes.jsx'
 import Pendencias from './pages/Pendencias.jsx'
 import JaVoltaram from './pages/JaVoltaram.jsx'
+import Recebimento from './pages/Recebimento.jsx'
 import Dialogos from './Dialogos.jsx'
 
 // Avisa quando há uma versão nova publicada (a aba aberta continua rodando a antiga até recarregar).
@@ -49,6 +50,7 @@ function AvisoNovaVersao() {
 const ABAS = [
   { id: 'abrir', nome: 'Abrir pedido', perfis: ['suporte', 'gestao'], C: AbrirPedido },
   { id: 'suporte', nome: 'Painel do Suporte', perfis: ['suporte', 'gestao'], C: PainelSuporte },
+  { id: 'recebimento', nome: 'Recebimento', perfis: ['recebimento', 'gestao'], C: Recebimento },
   { id: 'bipagem', nome: 'Bipagem e recebimento', perfis: ['laboratorio', 'gestao'], C: Bipagem },
   { id: 'pendencias', nome: 'Pendências de retorno', perfis: ['suporte', 'laboratorio', 'gestao'], C: Pendencias },
   { id: 'javoltaram', nome: 'Retornos concluídos', perfis: ['suporte', 'laboratorio', 'gestao'], C: JaVoltaram },
@@ -60,7 +62,7 @@ const ABAS = [
   { id: 'indicadores', nome: 'Indicadores', perfis: ['gestao'], C: Indicadores },
   { id: 'config', nome: 'Configurações e auditoria', perfis: ['gestao'], C: Configuracoes },
 ]
-const NOME_PERFIL = { suporte: 'Suporte', laboratorio: 'Laboratório', gestao: 'Gestão' }
+const NOME_PERFIL = { suporte: 'Suporte', laboratorio: 'Laboratório', gestao: 'Gestão', recebimento: 'Recebimento' }
 
 function useHash() {
   const rota = () => location.hash.replace(/^#\/?/, '')
@@ -176,6 +178,7 @@ function Casca() {
   const aguardandoDestino = dados.pedidos.filter((p) => p.status === 'Aguardando destinação').length
   const instrucoesLab = dados.semConhecimento.filter((s) => s.status === 'Aguardando laboratório' ||
     (s.status === 'Resolvido' && s.pedido_id && dados.pecas.some((p) => p.pedido_id === s.pedido_id && p.serial === s.serial && p.status === 'Recebida'))).length
+  const paraRetirar = (dados.chegadas || []).filter((c) => c.status === 'Aguardando retirada').length
   const C = aba.C
   return (
     <div className="app">
@@ -199,6 +202,7 @@ function Casca() {
             {a.id === 'suporte' && alertasSuporte > 0 && <span className="badge b-bad">{alertasSuporte}</span>}
             {a.id === 'destinacao' && aguardandoDestino > 0 && <span className="badge b-warn">{aguardandoDestino}</span>}
             {a.id === 'bipagem' && instrucoesLab > 0 && <span className="badge b-warn" title="Instruções do Suporte para peças sem conhecimento">{instrucoesLab}</span>}
+            {a.id === 'bipagem' && paraRetirar > 0 && <span className="badge b-info" title="Equipamentos disponíveis para retirada no recebimento">📦 {paraRetirar}</span>}
           </button>
         ))}
       </nav>

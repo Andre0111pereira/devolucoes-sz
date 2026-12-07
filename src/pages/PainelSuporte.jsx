@@ -259,7 +259,8 @@ export default function PainelSuporte({ irPara }) {
               {lista.map((p) => (
                 <tr key={p.id} className="clicavel" onClick={() => setAberto(p)}>
                   <td className="mono">{p.numero}</td><td>{p.tipo === 'DEV' ? 'Devolução' : 'Assistência'}</td><td>{p.cliente}</td>
-                  <td>{fmtData(p.criado_em)}</td><td>{p.criado_por_nome}</td><td><Badge s={p.status} />{aguardandoIds(p) && <div><span className="badge b-warn" style={{ marginTop: 3 }}>IDs na chegada</span></div>}</td>
+                  <td>{fmtData(p.criado_em)}</td><td>{p.criado_por_nome}</td><td><Badge s={p.status} />{aguardandoIds(p) && <div><span className="badge b-warn" style={{ marginTop: 3 }}>IDs na chegada</span></div>}
+                    {(dados.chegadas || []).some((c) => c.pedido_id === p.id && c.status === 'Aguardando retirada') && <div><span className="badge b-info" style={{ marginTop: 3 }} title="O recebimento avisou que chegou; aguardando o Laboratório retirar">📦 No recebimento</span></div>}</td>
                   <td className="num">{textoEsperada(p)}</td><td className="num">{p.qtd_recebida}</td><td><DiasParado pedido={p} limite={lim} /></td>
                 </tr>
               ))}

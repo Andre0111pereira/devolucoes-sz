@@ -481,3 +481,44 @@ drop policy if exists "comunicacao insert" on public.comunicacao_equip;
 create policy "comunicacao insert" on public.comunicacao_equip for insert to authenticated with check (true);
 drop policy if exists "comunicacao update" on public.comunicacao_equip;
 create policy "comunicacao update" on public.comunicacao_equip for update to authenticated using (true) with check (true);
+
+-- =====================================================================
+-- Recebimento: aviso de chegada (equipamentos disponíveis para retirada)
+-- Novo perfil "recebimento": avisa que os equipamentos chegaram; o Laboratório
+-- vê o aviso na Bipagem e ele sai sozinho quando as peças do pedido são bipadas.
+-- Rode uma vez no SQL Editor do Supabase (também está no fim do schema.sql).
+-- =====================================================================
+do $$ declare c text; begin  -- remove a regra antiga de perfis, qualquer que seja o nome dela
+  for c in select conname from pg_constraint where conrelid = 'public.profiles'::regclass and contype = 'c'
+            and pg_get_constraintdef(oid) ilike '%perfil%' loop
+    execute format('alter table public.profiles drop constraint %I', c);
+  end loop;
+end $$;
+alter table public.profiles add constraint profiles_perfil_check
+  check (perfil in ('suporte','laboratorio','gestao','recebimento'));
+create table if not exists public.chegadas (
+  id uuid primary key default gen_random_uuid(),
+  pedido_id uuid references public.pedidos(id) on delete set null, -- nulo = chegou sem pedido
+  pedido_numero text,
+  cliente text,
+  qtd int,
+  observacao text,
+  status text not null default 'Aguardando retirada'
+    check (status in ('Aguardando retirada','Retirado','Cancelado')),
+  criado_em timestamptz not null default now(),
+  criado_por_nome text,
+  retirado_em timestamptz,
+  retirado_por_nome text,
+  retirado_ref text
+);
+alter table public.chegadas enable row level security;
+grant select, insert, update on public.chegadas to authenticated;
+drop policy if exists "leitura autenticados" on public.chegadas;
+create policy "leitura autenticados" on public.chegadas for select to authenticated using (true);
+drop policy if exists "chegadas insert" on public.chegadas;
+create policy "chegadas insert" on public.chegadas for insert to authenticated with check (true);
+drop policy if exists "chegadas update" on public.chegadas;
+create policy "chegadas update" on public.chegadas for update to authenticated using (true) with check (true);
+do $$ begin
+  begin alter publication supabase_realtime add table public.chegadas; exception when others then null; end;
+end $$;

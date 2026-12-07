@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { useApp } from '../contexto.jsx'
 import { Badge } from '../componentes.jsx'
-import { biparPeca, cancelarLoteSc, confirmarDecisaoSc, removerPecaBipada, concluirLoteSc, concluirRecebimento, definirModelo, definirModeloLote, incluirListaNoLoteSc, incluirNoLoteSc, incluirNoPedidoSemIds, registrarSemConhecimento } from '../lib/api.js'
+import { biparPeca, cancelarLoteSc, marcarRetirada, confirmarDecisaoSc, removerPecaBipada, concluirLoteSc, concluirRecebimento, definirModelo, definirModeloLote, incluirListaNoLoteSc, incluirNoLoteSc, incluirNoPedidoSemIds, registrarSemConhecimento } from '../lib/api.js'
 import { MODELOS, NAO_IDENTIFICADO, aguardandoIds, analiseFechada, fmtData, fmtDataHora, parseIds, separarLeitura, textoEsperada, totaisPorModelo } from '../lib/regras.js'
 import { NovoLoteSc } from './LotesSc.jsx'
+import { ParaRetirar } from './Recebimento.jsx'
 import { avisar, confirmar, guardar } from '../lib/dialogos.js'
 
 function bipe(ok) {
@@ -218,9 +219,15 @@ export default function Bipagem({ irPara }) {
     processar()
   }
 
+  // Avisos do recebimento: equipamentos que chegaram e estão disponíveis para retirada
+  const paraRetirar = (dados.chegadas || []).filter((c) => c.status === 'Aguardando retirada')
+
   return (
     <div className="grid g2" style={{ gridTemplateColumns: 'minmax(0,3fr) minmax(0,2fr)', alignItems: 'start' }}>
       <div>
+        <ParaRetirar chegadas={paraRetirar}
+          onBipar={(c) => { setFocoId(c.pedido_id); setFocoLoteId(null); focoRef.current = { pedido: c.pedido_id, lote: null }; setRes(null); inp.current?.focus() }}
+          onRetirei={async (c) => { if (await confirmar(`Confirmar que os equipamentos de ${c.pedido_numero || c.cliente || 'sem pedido'} foram retirados no recebimento?`)) { await marcarRetirada(user, c); recarregar() } }} />
         {decisoes.length > 0 && (
           <div className="card" style={{ borderLeft: '4px solid var(--warn, #f0a020)' }}>
             <h2 style={{ marginBottom: 10 }}>Instruções do Suporte <small>· peças sem conhecimento</small></h2>

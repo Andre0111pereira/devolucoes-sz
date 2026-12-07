@@ -97,6 +97,10 @@ export function seedDemo() {
   // Sem conhecimento
   db.sem_conhecimento.push({ id: id(), serial: serial('244'), modelo: 'ST8410G', status: 'Aberto', bipado_em: dias(2, 14), bipado_por_nome: lab })
 
+  // Aviso do recebimento: o pedido 5 chegou e está disponível para o Laboratório retirar
+  db.chegadas = [{ id: id(), pedido_id: p5.id, pedido_numero: p5.numero, cliente: p5.cliente, qtd: 2, observacao: '1 caixa, veio pelo motorista',
+    status: 'Aguardando retirada', criado_em: dias(0, 10), criado_por_nome: 'Recebimento' }]
+
   // Datas de saída (garantia)
   db.pecas.forEach((pc, i) => {
     if (i % 3 !== 2) db.saidas.push({ id: id(), serial: pc.serial, data_saida: dias(i % 2 ? 40 : 200).slice(0, 10), cliente: '', origem: 'Sitallcom' })

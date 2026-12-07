@@ -127,7 +127,7 @@ export default function Configuracoes() {
                   await auditar(user, `Alterou o perfil de ${p.nome} para ${e.target.value}`, 'profile', p.id)
                   setPerfis(await listar('profiles'))
                 }}>
-                  <option value="suporte">Suporte</option><option value="laboratorio">Laboratório</option><option value="gestao">Gestão</option>
+                  <option value="suporte">Suporte</option><option value="laboratorio">Laboratório</option><option value="gestao">Gestão</option><option value="recebimento">Recebimento</option>
                 </select>
               </td></tr>
             ))}</tbody>

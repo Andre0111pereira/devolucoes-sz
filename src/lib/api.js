@@ -203,6 +203,8 @@ export async function historicoSerial(serial, excetoPecaId) {
 export async function biparPeca(user, serialBruto, pedidoFocoId, loteFocoId) {
   const r = await biparPecaBase(user, serialBruto, pedidoFocoId, loteFocoId)
   if (!r?.serial) return r
+  // a primeira peça bipada do pedido mostra que o Laboratório já retirou os equipamentos no recebimento
+  if (r.tipo === 'ok' && r.pedido?.id) await retirarChegadasDoPedido(user, r.pedido.id, 'Bipagem no laboratório')
   const pend = await pendenciaDoSerial(r.serial)
   if (pend) {
     r.pendencia = pend
@@ -338,6 +340,38 @@ export async function concluirRecebimento(user, pedidoId) {
   await auditar(user, `Concluiu o recebimento de ${pedido.numero}: ${atualizado.qtd_recebida} peça(s)` +
     (pedido.qtd_estimada ? ` (estimado ${pedido.qtd_estimada})` : ''), 'pedido', pedidoId)
   return atualizado
+}
+
+// ================= Recebimento: aviso de chegada =================
+// O perfil Recebimento avisa que os equipamentos chegaram e estão disponíveis para retirada.
+// O aviso aparece na Bipagem do Laboratório e sai sozinho quando uma peça do pedido é bipada.
+export async function avisarChegada(user, { pedido, cliente, qtd, observacao }) {
+  const [c] = await db.insert('chegadas', {
+    pedido_id: pedido?.id || null, pedido_numero: pedido?.numero || null,
+    cliente: (pedido?.cliente || cliente || '').trim() || null,
+    qtd: Number(qtd) > 0 ? Number(qtd) : null, observacao: (observacao || '').trim() || null,
+    status: 'Aguardando retirada', criado_por_nome: user.nome,
+  })
+  await auditar(user, `Avisou chegada no recebimento: ${pedido ? pedido.numero : 'sem pedido'} · ${c.cliente || 'cliente não identificado'}` +
+    (c.qtd ? ` · ${c.qtd} equipamento(s)` : ''), 'chegada', c.id)
+  return c
+}
+
+export async function marcarRetirada(user, chegada) {
+  await db.update('chegadas', chegada.id, { status: 'Retirado', retirado_em: agora(), retirado_por_nome: user.nome, retirado_ref: 'Retirada confirmada' })
+  await auditar(user, `Retirou no recebimento: ${chegada.pedido_numero || 'sem pedido'} · ${chegada.cliente || 'cliente não identificado'}`, 'chegada', chegada.id)
+}
+
+export async function cancelarChegada(user, chegada) {
+  await db.update('chegadas', chegada.id, { status: 'Cancelado', retirado_em: agora(), retirado_por_nome: user.nome, retirado_ref: 'Aviso cancelado' })
+  await auditar(user, `Cancelou o aviso de chegada: ${chegada.pedido_numero || 'sem pedido'} · ${chegada.cliente || ''}`, 'chegada', chegada.id)
+}
+
+async function retirarChegadasDoPedido(user, pedidoId, ref) {
+  try {
+    const abertas = await db.list('chegadas', { pedido_id: pedidoId, status: 'Aguardando retirada' })
+    if (abertas.length) await db.updateMany('chegadas', abertas.map((c) => c.id), { status: 'Retirado', retirado_em: agora(), retirado_por_nome: user.nome, retirado_ref: ref })
+  } catch (e) { console.warn('Falha ao baixar o aviso de chegada', e) }
 }
 
 // ================= Recebimento sem pedido (lote "sem conhecimento") =================

@@ -48,7 +48,7 @@ function supabaseBackend() {
       // Na tela e no registro aparece o perfil (Suporte, Laboratório, Gestão), não o nome da pessoa.
       // Quem fez cada ação continua identificado pelo id do usuário na auditoria do banco.
       const perfil = p?.perfil || 'suporte'
-      perfilCache = { id: u.id, email: u.email, nome: { suporte: 'Suporte', laboratorio: 'Laboratório', gestao: 'Gestão' }[perfil], perfil }
+      perfilCache = { id: u.id, email: u.email, nome: { suporte: 'Suporte', laboratorio: 'Laboratório', gestao: 'Gestão', recebimento: 'Recebimento' }[perfil], perfil }
       return perfilCache
     },
     async login(email, senha) {
@@ -127,7 +127,7 @@ function supabaseBackend() {
     },
     subscribe(cb) {
       const ch = sb.channel('mudancas')
-      for (const t of ['pedidos', 'pecas', 'sem_conhecimento', 'lotes_suntech', 'lotes_sc'])
+      for (const t of ['pedidos', 'pecas', 'sem_conhecimento', 'lotes_suntech', 'lotes_sc', 'chegadas'])
         ch.on('postgres_changes', { event: '*', schema: 'public', table: t }, () => cb(t))
       ch.subscribe()
       return () => sb.removeChannel(ch)
@@ -139,7 +139,7 @@ function supabaseBackend() {
 // Base vazia para o teste em campo (só os parâmetros padrão).
 const ZERADO = !!import.meta.env.VITE_ZERADO
 function baseVazia() {
-  return { pedidos: [], pecas: [], sem_conhecimento: [], lotes_suntech: [], lotes_sc: [], clientes: [], saidas: [], auditoria: [],
+  return { pedidos: [], pecas: [], sem_conhecimento: [], lotes_suntech: [], lotes_sc: [], chegadas: [], clientes: [], saidas: [], auditoria: [],
     config: [
       { id: 'cfg-1', chave: 'dias_alerta_parado', valor: '7' },
       { id: 'cfg-2', chave: 'garantia_padrao_dias', valor: '90' },
@@ -233,6 +233,7 @@ function demoBackend() {
     { id: 'u-suporte', nome: 'Suporte', perfil: 'suporte', email: 'suporte@exemplo' },
     { id: 'u-lab', nome: 'Laboratório', perfil: 'laboratorio', email: 'laboratorio@exemplo' },
     { id: 'u-gestao', nome: 'Gestão', perfil: 'gestao', email: 'gestao@exemplo' },
+    { id: 'u-recebimento', nome: 'Recebimento', perfil: 'recebimento', email: 'recebimento@exemplo' },
   ]
   const authOuv = new Set()
 

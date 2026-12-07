@@ -5,7 +5,7 @@ import { definirBaixador, guardarFixo } from './dialogos.js'
 
 // Coleções mantidas em memória e atualizadas ao vivo. As demais (auditoria, datas de saída,
 // numeração) são consultadas quando precisa.
-const AO_VIVO = ['pedidos', 'pecas', 'sem_conhecimento', 'lotes_suntech', 'lotes_sc', 'clientes', 'config']
+const AO_VIVO = ['pedidos', 'pecas', 'sem_conhecimento', 'lotes_suntech', 'lotes_sc', 'chegadas', 'clientes', 'config']
 
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2))
 const limpo = (obj) => JSON.parse(JSON.stringify(obj)) // remove undefined
@@ -26,6 +26,7 @@ export function backendOnline() {
     { id: 'u-suporte', nome: 'Suporte', perfil: 'suporte' },
     { id: 'u-lab', nome: 'Laboratório', perfil: 'laboratorio' },
     { id: 'u-gestao', nome: 'Gestão', perfil: 'gestao' },
+    { id: 'u-recebimento', nome: 'Recebimento', perfil: 'recebimento' },
   ]
   const authOuv = new Set()
 
