@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { useApp } from '../contexto.jsx'
-import { Badge, DetalhePedido, DiasParado, Modal, abrirLaudo, mostrarLaudo } from '../componentes.jsx'
+import { Badge, DetalhePedido, DiasParado, Modal, Telefone, abrirLaudo, mostrarLaudo, saudacao } from '../componentes.jsx'
 import { ACOES_SC, gerarLaudo, pendenciaDoSerial, registrarTratativa, resolverSemConhecimento } from '../lib/api.js'
 import { BadgeLote, DetalheLoteSc, resumoTotais } from './LotesSc.jsx'
 import { ETAPA, STATUS, TRATATIVAS, aguardandoIds, analiseFechada, diasParado, fmtData, fmtDataHora, textoEsperada } from '../lib/regras.js'
@@ -191,7 +191,8 @@ export default function PainelSuporte({ irPara }) {
           {parados.map((p) => (
             <div key={p.id} className="alerta warn">
               <div><b>Pedido parado:</b> <span className="mono">{p.numero}</span> · {p.cliente} aguarda chegada há <b>{diasParado(p)} dias</b> (limite {lim}). Cobrar o cliente.
-                {(p.contato_nome || p.contato_telefone) && <> Contato: <b>{[p.contato_nome, p.contato_telefone].filter(Boolean).join(' · ')}</b>.</>}</div>
+                {(p.contato_nome || p.contato_telefone) && <> Contato: <b>{p.contato_nome}</b>{p.contato_nome && p.contato_telefone && ' · '}{p.contato_telefone && <Telefone numero={p.contato_telefone}
+                  mensagem={`${saudacao(p.contato_nome)}. Ainda não recebemos os equipamentos do pedido ${p.numero}. Pode nos informar a previsão de envio?`} />}</>}</div>
               <div className="acoes"><button className="btn peq" onClick={() => setAberto(p)}>Ver</button></div>
             </div>
           ))}

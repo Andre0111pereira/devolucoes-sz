@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { useApp } from '../contexto.jsx'
-import { Badge, DetalhePedido, Modal } from '../componentes.jsx'
+import { Badge, DetalhePedido, Modal, Telefone, saudacao } from '../componentes.jsx'
 import { criarAtendimento, editarAtendimento, interacoesDoAtendimento, movimentarAtendimento } from '../lib/api.js'
 import {
   CANAIS_ATD, PRIORIDADES_ATD, HORAS_ATD_PARADO, atdEmAberto, atdEncerrado, atdParado, fmtDataHora, parseIds, textoEsperada,
@@ -144,7 +144,7 @@ export function DetalheAtendimento({ atendimento, onClose, irPara }) {
         </div>
         <div className="grid g3" style={{ gap: 4, fontSize: 14 }}>
           <div><span className="muted">Nome:</span> {atd.contato_nome || '—'}</div>
-          <div><span className="muted">Telefone:</span> {atd.contato_telefone || '—'}</div>
+          <div><span className="muted">Telefone:</span> <Telefone numero={atd.contato_telefone} mensagem={`${saudacao(atd.contato_nome)}, sobre o atendimento ${atd.numero} (${atd.assunto}).`} /></div>
           <div><span className="muted">E-mail:</span> {atd.contato_email || '—'}</div>
         </div>
         {seriais.length > 0 && <div style={{ marginTop: 6, fontSize: 14 }}><span className="muted">IDs citados:</span> <span className="mono">{seriais.join(', ')}</span></div>}

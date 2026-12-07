@@ -14,6 +14,28 @@ const COR_STATUS = {
   'Em atendimento': 'b-navy', 'Aguardando cliente': 'b-warn', 'Virou pedido': 'b-info', Cancelado: 'b-neutro',
   Montando: 'b-neutro', Enviado: 'b-warn', Retornado: 'b-ok', Consertada: 'b-ok', 'Sem conserto/descarte': 'b-bad',
 }
+// Link para conversar no WhatsApp (abre o WhatsApp Web ou o aplicativo) com uma mensagem já escrita.
+// Aceita o telefone como foi digitado: (11) 98765-4321, 11987654321, +55 11 9…
+export function linkWhatsApp(telefone, mensagem) {
+  let d = String(telefone || '').replace(/\D/g, '').replace(/^0+/, '')
+  if (d.length === 10 || d.length === 11) d = '55' + d // DDD + número: Brasil
+  if (d.length < 12 || d.length > 13) return null
+  return `https://wa.me/${d}` + (mensagem ? `?text=${encodeURIComponent(mensagem)}` : '')
+}
+export function Telefone({ numero, mensagem }) {
+  if (!numero) return <>—</>
+  const url = linkWhatsApp(numero, mensagem)
+  return (
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+      <span>{numero}</span>
+      {url && <a className="btn peq" href={url} target="_blank" rel="noopener noreferrer" title="Abrir conversa no WhatsApp"
+        style={{ background: '#25D366', color: '#fff', borderColor: '#25D366', padding: '1px 8px', textDecoration: 'none' }}
+        onClick={(e) => e.stopPropagation()}>WhatsApp</a>}
+    </span>
+  )
+}
+export const saudacao = (nome) => `Olá${nome ? `, ${String(nome).trim().split(/\s+/)[0]}` : ''}! Aqui é do Suporte da Santos & Zanon`
+
 export const Badge = ({ s, children }) => <span className={'badge ' + (COR_STATUS[s] || 'b-neutro')}>{children || s || '—'}</span>
 
 export function Modal({ titulo, onClose, children, largura }) {
@@ -222,7 +244,7 @@ function DadosAtendimento({ pedido }) {
       </div>
       <div className="grid g3" style={{ gap: 4, fontSize: 14 }}>
         {linha('Contato', pedido.contato_nome)}
-        {linha('Telefone', pedido.contato_telefone)}
+        {linha('Telefone', pedido.contato_telefone && <Telefone numero={pedido.contato_telefone} mensagem={`${saudacao(pedido.contato_nome)}, sobre o pedido ${pedido.numero}.`} />)}
         {linha('Parou em', pedido.parou_em && fmtData(pedido.parou_em))}
       </div>
       {anexos.length > 0 && <div className="chips" style={{ marginTop: 8 }}>{anexos.map((a) => <Anexo key={a.path} anexo={a}
