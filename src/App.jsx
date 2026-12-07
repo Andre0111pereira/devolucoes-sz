@@ -50,8 +50,8 @@ function AvisoNovaVersao() {
 const ABAS = [
   { id: 'abrir', nome: 'Abrir pedido', perfis: ['suporte', 'gestao'], C: AbrirPedido },
   { id: 'suporte', nome: 'Painel do Suporte', perfis: ['suporte', 'gestao'], C: PainelSuporte },
-  { id: 'recebimento', nome: 'Recebimento', perfis: ['recebimento', 'gestao'], C: Recebimento },
-  { id: 'bipagem', nome: 'Bipagem e recebimento', perfis: ['laboratorio', 'gestao'], C: Bipagem },
+  { id: 'bipagem', nome: 'Bipagem e recebimento', perfis: ['laboratorio', 'gestao', 'recebimento'], C: Bipagem },
+  { id: 'recebimento', nome: 'Avisos de chegada', perfis: ['recebimento', 'gestao'], C: Recebimento },
   { id: 'pendencias', nome: 'Pendências de retorno', perfis: ['suporte', 'laboratorio', 'gestao'], C: Pendencias },
   { id: 'javoltaram', nome: 'Retornos concluídos', perfis: ['suporte', 'laboratorio', 'gestao'], C: JaVoltaram },
   { id: 'analise', nome: 'Análise e baixa', perfis: ['laboratorio', 'gestao'], C: Analise },
@@ -202,7 +202,7 @@ function Casca() {
             {a.id === 'suporte' && alertasSuporte > 0 && <span className="badge b-bad">{alertasSuporte}</span>}
             {a.id === 'destinacao' && aguardandoDestino > 0 && <span className="badge b-warn">{aguardandoDestino}</span>}
             {a.id === 'bipagem' && instrucoesLab > 0 && <span className="badge b-warn" title="Instruções do Suporte para peças sem conhecimento">{instrucoesLab}</span>}
-            {a.id === 'bipagem' && paraRetirar > 0 && <span className="badge b-info" title="Equipamentos disponíveis para retirada no recebimento">📦 {paraRetirar}</span>}
+            {a.id === 'bipagem' && paraRetirar > 0 && user.perfil !== 'recebimento' && <span className="badge b-info" title="Equipamentos disponíveis para retirada no recebimento">📦 {paraRetirar}</span>}
           </button>
         ))}
       </nav>

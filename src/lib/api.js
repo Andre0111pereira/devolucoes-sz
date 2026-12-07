@@ -203,8 +203,10 @@ export async function historicoSerial(serial, excetoPecaId) {
 export async function biparPeca(user, serialBruto, pedidoFocoId, loteFocoId) {
   const r = await biparPecaBase(user, serialBruto, pedidoFocoId, loteFocoId)
   if (!r?.serial) return r
-  // a primeira peça bipada do pedido mostra que o Laboratório já retirou os equipamentos no recebimento
-  if (r.tipo === 'ok' && r.pedido?.id) await retirarChegadasDoPedido(user, r.pedido.id, 'Bipagem no laboratório')
+  // Recebimento bipando: é a entrada oficial e avisa o Laboratório que há peças para retirar.
+  // Laboratório bipando: mostra que já retirou os equipamentos avisados no recebimento.
+  if (user.perfil === 'recebimento') await registrarEntradaNoRecebimento(user, r, 1)
+  else if (r.tipo === 'ok' && r.pedido?.id) await retirarChegadasDoPedido(user, r.pedido.id, 'Bipagem no laboratório')
   const pend = await pendenciaDoSerial(r.serial)
   if (pend) {
     r.pendencia = pend
@@ -324,6 +326,7 @@ async function receberRetornoAssistencia(user, serial, pend) {
 export async function incluirNoPedidoSemIds(user, serial, pedidoId) {
   const [pedido] = await db.list('pedidos', { id: pedidoId })
   const r = await incluirPecaNoPedido(user, serial, pedido)
+  if (user.perfil === 'recebimento') await registrarEntradaNoRecebimento(user, { tipo: 'ok', pedido: r.pedido }, 1)
   return { tipo: 'ok', adicionada: true, serial, ...r, historico: await historicoSerial(serial, r.peca.id) }
 }
 
@@ -367,6 +370,20 @@ export async function cancelarChegada(user, chegada) {
   await auditar(user, `Cancelou o aviso de chegada: ${chegada.pedido_numero || 'sem pedido'} · ${chegada.cliente || ''}`, 'chegada', chegada.id)
 }
 
+// Peças bipadas pelo Recebimento: um aviso por pedido (ou recebimento sem pedido), somando a quantidade.
+async function registrarEntradaNoRecebimento(user, r, n) {
+  if (!['ok', 'lote_ok'].includes(r?.tipo)) return
+  const alvo = r.tipo === 'ok' ? r.pedido : r.lote
+  if (!alvo?.id) return
+  const chave = r.tipo === 'ok' ? { pedido_id: alvo.id } : { lote_sc_id: alvo.id }
+  try {
+    const [aberta] = await db.list('chegadas', { ...chave, status: 'Aguardando retirada', via: 'bipagem' })
+    if (aberta) await db.update('chegadas', aberta.id, { qtd: (aberta.qtd || 0) + n })
+    else await db.insert('chegadas', { ...chave, pedido_numero: alvo.numero, cliente: alvo.cliente || null, qtd: n, via: 'bipagem',
+      status: 'Aguardando retirada', criado_por_nome: user.nome })
+  } catch (e) { console.warn('Falha ao registrar o aviso de retirada', e) }
+}
+
 async function retirarChegadasDoPedido(user, pedidoId, ref) {
   try {
     const abertas = await db.list('chegadas', { pedido_id: pedidoId, status: 'Aguardando retirada' })
@@ -408,6 +425,7 @@ async function incluirNoLote(user, serial, lote) {
 export async function incluirNoLoteSc(user, serial, loteId) {
   const [lote] = await db.list('lotes_sc', { id: loteId })
   const r = await incluirNoLote(user, serial, lote)
+  if (user.perfil === 'recebimento') await registrarEntradaNoRecebimento(user, { tipo: 'lote_ok', lote }, 1)
   return { tipo: 'lote_ok', serial, ...r, historico: await historicoSerial(serial, r.peca.id) }
 }
 
@@ -437,6 +455,7 @@ export async function incluirListaNoLoteSc(user, loteId, seriais) {
     resultado.incluidas.push(serial)
   }
   if (novas.length) await db.insert('pecas', novas)
+  if (novas.length && user.perfil === 'recebimento') await registrarEntradaNoRecebimento(user, { tipo: 'lote_ok', lote }, novas.length)
   await auditar(user, `Incluiu ${novas.length} ID(s) colado(s) no recebimento sem pedido ${lote.numero}`, 'lote_sc', lote.id,
     { ignorados_ja_no_lote: resultado.jaNoLote.length, de_pedidos: resultado.dePedidos.length })
   return resultado
@@ -599,6 +618,7 @@ export async function confirmarDecisaoSc(user, reg) {
 
 // ---------------- Análise ----------------
 export async function marcarBoas(user, pedidoId, pecaIds) {
+  await retirarChegadasDoPedido(user, pedidoId, 'Análise iniciada')
   await db.updateMany('pecas', pecaIds, {
     status: 'Boa', problema: null, foto_path: null, fotos: [],
     analisado_em: agora(), analisado_por_nome: user.nome,
@@ -620,6 +640,7 @@ export async function salvarDadosAnalise(user, peca, campos) {
 // Peça com defeito: diagnóstico, várias fotos, observação técnica e última comunicação.
 // O destino físico (estoque, cliente, descarte…) é dado depois, na destinação final.
 export async function registrarRuim(user, peca, { problema, defeitos = [], testes = [], causa, garantia_cobertura, garantia_motivo, fotosManter = [], fotosNovas = [], parecer, ultima_comunicacao }) {
+  if (peca.pedido_id) await retirarChegadasDoPedido(user, peca.pedido_id, 'Análise iniciada')
   const fotos = [...fotosManter]
   let i = 0
   for (const f of fotosNovas) {

@@ -447,7 +447,7 @@ alter table public.sem_conhecimento add column if not exists lab_ciente_por_nome
 alter table public.pedidos add column if not exists origem text;
 drop policy if exists "pedidos insert retorno assistencia" on public.pedidos;
 create policy "pedidos insert retorno assistencia" on public.pedidos for insert to authenticated
-  with check (meu_perfil() = 'laboratorio' and origem = 'Retorno de assistência');
+  with check (meu_perfil() in ('laboratorio','recebimento') and origem = 'Retorno de assistência');
 
 -- =====================================================================
 -- Diagnóstico estruturado da peça com anomalia (vai no laudo)
@@ -522,3 +522,14 @@ create policy "chegadas update" on public.chegadas for update to authenticated u
 do $$ begin
   begin alter publication supabase_realtime add table public.chegadas; exception when others then null; end;
 end $$;
+
+-- =====================================================================
+-- Recebimento bipa os IDs (entrada oficial). A bipagem dele cria o aviso
+-- "disponível para retirada" para o Laboratório (com a quantidade bipada).
+-- Rode uma vez no SQL Editor do Supabase (também está no fim do schema.sql).
+-- =====================================================================
+alter table public.chegadas add column if not exists lote_sc_id uuid references public.lotes_sc(id) on delete set null;
+alter table public.chegadas add column if not exists via text not null default 'aviso'; -- aviso | bipagem
+drop policy if exists "pedidos insert retorno assistencia" on public.pedidos;
+create policy "pedidos insert retorno assistencia" on public.pedidos for insert to authenticated
+  with check (meu_perfil() in ('laboratorio','recebimento') and origem = 'Retorno de assistência');

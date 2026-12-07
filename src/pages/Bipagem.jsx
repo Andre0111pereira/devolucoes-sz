@@ -221,14 +221,16 @@ export default function Bipagem({ irPara }) {
 
   // Avisos do recebimento: equipamentos que chegaram e estão disponíveis para retirada
   const paraRetirar = (dados.chegadas || []).filter((c) => c.status === 'Aguardando retirada')
+  // O Recebimento só dá entrada nas peças: não vê as tarefas do Laboratório (retirada, instruções, análise).
+  const ehRecebimento = user.perfil === 'recebimento'
 
   return (
     <div className="grid g2" style={{ gridTemplateColumns: 'minmax(0,3fr) minmax(0,2fr)', alignItems: 'start' }}>
       <div>
-        <ParaRetirar chegadas={paraRetirar}
+        {!ehRecebimento && <ParaRetirar chegadas={paraRetirar}
           onBipar={(c) => { setFocoId(c.pedido_id); setFocoLoteId(null); focoRef.current = { pedido: c.pedido_id, lote: null }; setRes(null); inp.current?.focus() }}
-          onRetirei={async (c) => { if (await confirmar(`Confirmar que os equipamentos de ${c.pedido_numero || c.cliente || 'sem pedido'} foram retirados no recebimento?`)) { await marcarRetirada(user, c); recarregar() } }} />
-        {decisoes.length > 0 && (
+          onRetirei={async (c) => { if (await confirmar(`Confirmar que os equipamentos de ${c.pedido_numero || c.cliente || 'sem pedido'} foram retirados no recebimento?`)) { await marcarRetirada(user, c); recarregar() } }} />}
+        {decisoes.length > 0 && !ehRecebimento && (
           <div className="card" style={{ borderLeft: '4px solid var(--warn, #f0a020)' }}>
             <h2 style={{ marginBottom: 10 }}>Instruções do Suporte <small>· peças sem conhecimento</small></h2>
             {decisoes.map((d) => (
@@ -249,7 +251,8 @@ export default function Bipagem({ irPara }) {
         )}
         <div className="card">
           <h2>Bipagem e recebimento</h2>
-          <p className="muted" style={{ marginTop: 0 }}>Bipe as peças que chegaram. O pedido é reconhecido automaticamente na primeira peça.</p>
+          <p className="muted" style={{ marginTop: 0 }}>Bipe as peças que chegaram. O pedido é reconhecido automaticamente na primeira peça.
+            {ehRecebimento && <> As peças bipadas aqui já dão entrada no pedido e o <b>Laboratório é avisado</b> para retirar.</>}</p>
           {pendentes > 0 && <div className="muted" style={{ marginBottom: 6 }}>Gravando… {pendentes} leitura(s) na fila</div>}
           <form onSubmit={enviar}>
             <input ref={inp} type="text" className="bip-input" value={valor} onChange={(e) => setValor(e.target.value)}
@@ -447,7 +450,7 @@ export default function Bipagem({ irPara }) {
                 </div>
               </>
             ) : <div className="alerta ok" style={{ marginTop: 12 }}>Todas as peças do pedido chegaram.</div>}
-            <div style={{ marginTop: 14 }}><button className="btn primario" onClick={() => { guardar.set('sz_analise_pedido', foco.id); irPara('analise') }}>Ir para a análise →</button></div>
+            {!ehRecebimento && <div style={{ marginTop: 14 }}><button className="btn primario" onClick={() => { guardar.set('sz_analise_pedido', foco.id); irPara('analise') }}>Ir para a análise →</button></div>}
           </>
         )}
       </div>

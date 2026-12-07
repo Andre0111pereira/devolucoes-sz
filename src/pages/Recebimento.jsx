@@ -82,7 +82,10 @@ export default function Recebimento() {
           <h2>Equipamentos chegaram? <small>· avise o Laboratório para retirar</small></h2>
           <div className="dir"><button className="btn" onClick={() => setAviso({ pedido: null })}>Chegou sem pedido</button></div>
         </div>
-        <p className="muted" style={{ marginTop: 0 }}>Procure o pedido pelo número, cliente ou ID do equipamento e clique em <b>Chegou</b>.</p>
+        <div className="alerta info" style={{ display: 'block', marginTop: 0 }}>
+          Para dar entrada nas peças, use a aba <b>Bipagem e recebimento</b> e bipe todos os IDs: o Laboratório é avisado sozinho.
+          Use esta tela só quando <b>não der para bipar</b> (ex.: caixa fechada): procure o pedido e clique em <b>Chegou</b>.
+        </div>
         <input type="text" placeholder="Buscar pedido, cliente ou ID…" value={busca} onChange={(e) => setBusca(e.target.value)} style={{ width: '100%', marginBottom: 10 }} autoFocus />
         <div className="tabela-rolagem" style={{ maxHeight: '65vh' }}>
           <table>
@@ -114,8 +117,9 @@ export default function Recebimento() {
             <div key={c.id} className="alerta info" style={{ background: '#fff' }}>
               <div>
                 <b className="mono">{c.pedido_numero || 'Sem pedido'}</b> · {c.cliente || 'cliente não identificado'} · <b>{c.qtd || '?'} equipamento(s)</b>
+                {c.via === 'bipagem' && <span className="badge b-ok" style={{ marginLeft: 6 }}>IDs bipados</span>}
                 {c.observacao && <div style={{ fontSize: 13 }}>{c.observacao}</div>}
-                <div className="muted" style={{ fontSize: 13 }}>Avisado há {tempoDesde(c.criado_em)} ({fmtDataHora(c.criado_em)}) por {c.criado_por_nome}</div>
+                <div className="muted" style={{ fontSize: 13 }}>{c.via === 'bipagem' ? 'Bipagem começou' : 'Avisado'} há {tempoDesde(c.criado_em)} ({fmtDataHora(c.criado_em)}) por {c.criado_por_nome}</div>
               </div>
               <div className="acoes"><button className="btn peq" onClick={async () => {
                 if (await confirmar('Cancelar este aviso? Use só se foi avisado por engano.')) { await cancelarChegada(user, c); recarregar() }
@@ -151,13 +155,16 @@ export function ParaRetirar({ chegadas, onBipar, onRetirei }) {
         <div key={c.id} className="alerta info" style={{ background: '#fff' }}>
           <div>
             <b className="mono">{c.pedido_numero || 'Sem pedido'}</b> · {c.cliente || 'cliente não identificado'} · <b>{c.qtd || '?'} equipamento(s)</b>
+            {c.via === 'bipagem' && <span className="badge b-ok" style={{ marginLeft: 6 }}>IDs já bipados no recebimento</span>}
             {c.observacao && <div style={{ fontSize: 13 }}>{c.observacao}</div>}
             <div className="muted" style={{ fontSize: 13 }}>
-              Chegou há {tempoDesde(c.criado_em)} · {c.pedido_id ? 'o aviso sai sozinho ao bipar a primeira peça' : 'sem pedido: ao retirar, clique em Retirei'}
+              Chegou há {tempoDesde(c.criado_em)} · {c.via === 'bipagem'
+                ? 'as peças já deram entrada: retire e clique em Retirei (sai sozinho ao começar a análise)'
+                : c.pedido_id ? 'o aviso sai sozinho ao bipar a primeira peça' : 'sem pedido: ao retirar, clique em Retirei'}
             </div>
           </div>
           <div className="acoes">
-            {c.pedido_id && <button className="btn primario peq" onClick={() => onBipar(c)}>Bipar este pedido</button>}
+            {c.pedido_id && c.via !== 'bipagem' && <button className="btn primario peq" onClick={() => onBipar(c)}>Bipar este pedido</button>}
             <button className="btn peq" onClick={() => onRetirei(c)}>Retirei</button>
           </div>
         </div>
