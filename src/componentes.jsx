@@ -163,7 +163,7 @@ export function DiasParado({ pedido, limite }) {
 }
 
 // ---- Dados do atendimento no detalhe do pedido ----
-function Anexo({ anexo, onRemover }) {
+export function Anexo({ anexo, onRemover }) {
   const [url, setUrl] = useState(null)
   const [ver, setVer] = useState(false)
   useEffect(() => {

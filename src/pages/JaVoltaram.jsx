@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { useApp } from '../contexto.jsx'
 import { desfazerBaixaPendencia, listarPendencias } from '../lib/api.js'
-import { baixarCsv, fmtData, fmtDataHora } from '../lib/regras.js'
+import { baixarCsv, fmtData, fmtDataHora, semRetorno } from '../lib/regras.js'
 import { confirmar } from '../lib/dialogos.js'
 
 // IDs de assistência (pedidos AS) que já voltaram do cliente:
@@ -11,7 +11,8 @@ import { confirmar } from '../lib/dialogos.js'
 const BIPADO = 'Recebido via bipagem'
 const SZ = 'Em posse da Santos & Zanon'
 const REALOC = 'Realocado para outro cliente'
-const categoria = (p) => p.retorno || (p.devolvido_em ? BIPADO : null)
+// Encerradas sem retorno (cancelamento / pago) não voltaram: ficam em Pendências de retorno.
+const categoria = (p) => (semRetorno(p) && !p.devolvido_em ? null : p.retorno || (p.devolvido_em ? BIPADO : null))
 const COR = { [SZ]: 'b-info', [REALOC]: 'b-ok', [BIPADO]: 'b-ok' }
 
 function Barras({ itens, onClick, ativo }) {

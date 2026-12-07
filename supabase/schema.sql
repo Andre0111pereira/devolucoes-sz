@@ -605,3 +605,14 @@ do $$ begin
   begin alter publication supabase_realtime add table public.atendimentos; exception when others then null; end;
   begin alter publication supabase_realtime add table public.atendimento_interacoes; exception when others then null; end;
 end $$;
+
+-- =====================================================================
+-- Pendências de retorno encerradas sem retorno pelo Suporte
+-- (cancelamento: o equipamento não vai voltar / pago pelo cliente),
+-- com o alinhamento feito e o print ou comprovante anexado.
+-- Rode uma vez no SQL Editor do Supabase (também está no fim do schema.sql).
+-- =====================================================================
+alter table public.pendencias_assist add column if not exists retorno_obs text;
+alter table public.pendencias_assist add column if not exists retorno_anexos jsonb not null default '[]'::jsonb;
+alter table public.pendencias_assist add column if not exists retorno_em timestamptz;
+alter table public.pendencias_assist add column if not exists retorno_por_nome text;

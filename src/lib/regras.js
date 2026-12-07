@@ -252,3 +252,8 @@ export const atdParado = (a, agora = Date.now()) =>
   ['Aberto', 'Em atendimento'].includes(a?.status) && agora - new Date(a.atualizado_em || a.criado_em).getTime() > HORAS_ATD_PARADO * 3600000
 // Tipo de pedido sugerido ao gerar pedido a partir do atendimento.
 export const tipoPedidoDaCategoria = (c) => (c === 'Troca/Devolução' ? 'DEV' : 'AST')
+
+// ---------------- Pendências de retorno encerradas sem retorno ----------------
+// O Suporte alinhou com o cliente que o equipamento não vai voltar (com comprovante do alinhamento).
+export const SEM_RETORNO = ['Cancelamento (não vai voltar)', 'Pago pelo cliente']
+export const semRetorno = (p) => SEM_RETORNO.includes(p?.retorno)

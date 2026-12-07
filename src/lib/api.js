@@ -850,8 +850,39 @@ export async function importarPendencias(user, linhas, substituir) {
   await auditar(user, `Importou ${linhas.length - voltaram} pendência(s) de assistência${voltaram ? ` e ${voltaram} que já voltaram` : ''}${substituir ? ' (lista substituída)' : ''}`, 'pendencias_assist')
 }
 
+// Envia arquivos (fotos/prints reduzidos) para o armazenamento e devolve a lista de anexos.
+async function enviarArquivos(user, pasta, arquivos) {
+  const out = []
+  for (const f of arquivos) {
+    const ehImagem = f.type?.startsWith('image/')
+    const blob = ehImagem ? await reduzirImagem(f) : f
+    if (db.modo === 'demo' && !db.zerado && blob.size > 1.5 * 1024 * 1024) throw new Error(`"${f.name}" é grande demais para o modo demonstração (máx. 1,5 MB).`)
+    if (blob.size > 50 * 1024 * 1024) throw new Error(`"${f.name}" passa de 50 MB.`)
+    const nome = f.name.replace(/[^\w.\-]+/g, '_')
+    const tipo = ehImagem ? 'image/jpeg' : f.type || 'application/octet-stream'
+    const path = await db.upload(`${pasta}/${Date.now()}-${nome}`, blob, tipo)
+    out.push({ path, nome: f.name, tipo: ehImagem ? 'image/jpeg' : f.type || '', tamanho: blob.size, em: agora(), por: user.nome })
+  }
+  return out
+}
+
+// O Suporte encerra a pendência sem o equipamento voltar (cancelamento ou pago pelo cliente),
+// com a informação do alinhamento e o print/comprovante. Vale para vários IDs de uma vez.
+export async function encerrarPendenciasSemRetorno(user, pendencias, { motivo, obs, arquivos = [] }) {
+  if (!pendencias.length) throw new Error('Escolha ao menos um ID.')
+  if (!motivo) throw new Error('Escolha o motivo.')
+  if (!obs?.trim()) throw new Error('Descreva o alinhamento feito com o cliente.')
+  const anexos = await enviarArquivos(user, `pendencias/${Date.now()}`, arquivos)
+  const t = agora()
+  for (const p of pendencias) {
+    await db.update('pendencias_assist', p.id, { retorno: motivo, retorno_obs: obs.trim(), retorno_anexos: anexos, retorno_em: t, retorno_por_nome: user.nome })
+    await auditar(user, `Encerrou a pendência ${p.serial} sem retorno: ${motivo}`, 'pendencia', p.id, { obs: obs.trim(), anexos: anexos.map((a) => a.nome) })
+  }
+}
+
 export async function desfazerBaixaPendencia(user, pend) {
-  await db.update('pendencias_assist', pend.id, { devolvido_em: null, devolvido_por_nome: null, devolvido_ref: null, retorno: null })
+  await db.update('pendencias_assist', pend.id, { devolvido_em: null, devolvido_por_nome: null, devolvido_ref: null, retorno: null,
+    ...(pend.retorno_em || pend.retorno_obs ? { retorno_obs: null, retorno_anexos: [], retorno_em: null, retorno_por_nome: null } : {}) })
   await auditar(user, `Desfez a baixa da pendência ${pend.serial} (${pend.pedido_as || ''})`, 'pendencia', pend.id)
 }
 

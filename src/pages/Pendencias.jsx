@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { useApp } from '../contexto.jsx'
-import { Badge } from '../componentes.jsx'
-import { desfazerBaixaPendencia, listarPendencias } from '../lib/api.js'
-import { baixarCsv, diasEntre, fmtData, fmtDataHora } from '../lib/regras.js'
+import { Anexo, Badge, Modal } from '../componentes.jsx'
+import { desfazerBaixaPendencia, encerrarPendenciasSemRetorno, listarPendencias } from '../lib/api.js'
+import { SEM_RETORNO, baixarCsv, diasEntre, fmtData, fmtDataHora, semRetorno } from '../lib/regras.js'
 import { confirmar } from '../lib/dialogos.js'
+import { EscolherAnexos } from '../atendimento.jsx'
 
 // Lê o CSV da lista de pendências (gerado do cruzamento planilha de Pedidos × Sitallcom).
 // Colunas pelo cabeçalho: ID; Pedido AS; Cliente; Data do pedido; Situação; Conta atual; Comercial.
@@ -39,7 +40,57 @@ export function lerPendencias(texto) {
   return { ok, erros }
 }
 
-const statusDe = (p) => (p.devolvido_em ? 'Recebido' : 'Pendente')
+const statusDe = (p) => (p.devolvido_em ? 'Recebido' : semRetorno(p) ? 'Sem retorno' : 'Pendente')
+
+// O Suporte registra que o(s) equipamento(s) não vão voltar, com o alinhamento e o comprovante.
+function EncerrarSemRetorno({ pendencias, onClose, onFeito }) {
+  const { user } = useApp()
+  const [motivo, setMotivo] = useState('')
+  const [obs, setObs] = useState('')
+  const [arquivos, setArquivos] = useState([])
+  const [erro, setErro] = useState('')
+  const [salvando, setSalvando] = useState(false)
+  const clientes = [...new Set(pendencias.map((p) => p.cliente || '—'))]
+  const salvar = async () => {
+    setErro(''); setSalvando(true)
+    try { await encerrarPendenciasSemRetorno(user, pendencias, { motivo, obs, arquivos }); onFeito() }
+    catch (e) { setErro(e.message); setSalvando(false) }
+  }
+  return (
+    <Modal titulo={`Encerrar sem retorno · ${pendencias.length} ID(s)`} onClose={onClose} largura={640}>
+      <p className="muted" style={{ marginTop: 0 }}>
+        <span className="mono">{pendencias.slice(0, 8).map((p) => p.serial).join(', ')}{pendencias.length > 8 ? ` e mais ${pendencias.length - 8}` : ''}</span>
+        {' · '}{clientes.join(', ')}
+      </p>
+      <div className="grid">
+        <div className="campo"><span>Motivo</span>
+          <div className="seg">{SEM_RETORNO.map((m) => <button key={m} type="button" className={motivo === m ? 'on' : ''} onClick={() => setMotivo(m)}>{m}</button>)}</div>
+        </div>
+        <label className="campo">Alinhamento com o cliente (com quem, quando, o que foi combinado)
+          <textarea style={{ minHeight: 80 }} value={obs} onChange={(e) => setObs(e.target.value)}
+            placeholder={motivo === 'Pago pelo cliente' ? 'Ex.: cliente pagou o equipamento, NF/boleto nº …, pago em …' : 'Ex.: contrato cancelado, cliente informou que o equipamento não será devolvido …'} />
+        </label>
+        <div>
+          <EscolherAnexos arquivos={arquivos} onChange={setArquivos} />
+          <div className="muted" style={{ fontSize: 12.5, marginTop: 4 }}>Anexe o print da conversa, e-mail ou comprovante de pagamento.</div>
+        </div>
+        {!arquivos.length && motivo && <div className="alerta warn">Nenhum comprovante anexado. Dá para salvar assim, mas o ideal é anexar o print ou o comprovante.</div>}
+        {erro && <div className="alerta bad">{erro}</div>}
+        <div><button className="btn primario" disabled={salvando || !motivo || !obs.trim()} onClick={salvar}>{salvando ? 'Salvando…' : `Encerrar ${pendencias.length} pendência(s)`}</button></div>
+      </div>
+    </Modal>
+  )
+}
+
+function DetalheSemRetorno({ p }) {
+  return (
+    <div style={{ marginTop: 4, fontSize: 12.5, maxWidth: 380 }}>
+      <div className="muted">{fmtDataHora(p.retorno_em)}{p.retorno_por_nome && ` · ${p.retorno_por_nome}`}</div>
+      {p.retorno_obs && <div style={{ whiteSpace: 'pre-wrap' }}>{p.retorno_obs}</div>}
+      {(p.retorno_anexos || []).length > 0 && <div className="chips" style={{ marginTop: 4 }}>{p.retorno_anexos.map((a) => <Anexo key={a.path} anexo={a} />)}</div>}
+    </div>
+  )
+}
 
 export default function Pendencias() {
   const { user } = useApp()
@@ -49,11 +100,15 @@ export default function Pendencias() {
   const [filtroStatus, setFiltroStatus] = useState('Pendente')
   const [cliente, setCliente] = useState('')
   const gestao = user.perfil === 'gestao'
+  const podeEncerrar = ['suporte', 'gestao'].includes(user.perfil)
+  const [sel, setSel] = useState(() => new Set())
+  const [encerrando, setEncerrando] = useState(null)
 
   const carregar = async () => {
     const r = await listarPendencias()
     // Os que já voltaram antes do sistema ficam na aba "Retornos concluídos".
-    if (r?.erro) { setErro(r.erro); setLista([]) } else { setErro(''); setLista(r.filter((p) => !p.retorno)) }
+    // Os encerrados sem retorno (cancelamento / pago) continuam aqui, com o comprovante.
+    if (r?.erro) { setErro(r.erro); setLista([]) } else { setErro(''); setLista(r.filter((p) => !p.retorno || semRetorno(p))) }
   }
   useEffect(() => { carregar(); const t = setInterval(carregar, 30000); return () => clearInterval(t) }, [])
 
@@ -69,7 +124,11 @@ export default function Pendencias() {
 
   if (lista === null) return <div className="vazio">Carregando…</div>
 
-  const faltando = lista.filter((p) => !p.devolvido_em)
+  const faltando = lista.filter((p) => !p.devolvido_em && !semRetorno(p))
+  const encerradas = lista.filter((p) => !p.devolvido_em && semRetorno(p))
+  const selecionadas = filtrada.filter((p) => sel.has(p.id) && statusDe(p) === 'Pendente')
+  const pendentesVisiveis = filtrada.filter((p) => statusDe(p) === 'Pendente').slice(0, 1000)
+  const alternar = (id) => setSel((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
   const devolvidas = lista.filter((p) => p.devolvido_em)
   const mais90 = faltando.filter((p) => p.data_pedido && diasEntre(p.data_pedido) > 90).length
   const porCliente = Object.entries(faltando.reduce((m, p) => ((m[p.cliente || '—'] = (m[p.cliente || '—'] || 0) + 1), m), {})).sort((a, b) => b[1] - a[1])
@@ -79,6 +138,8 @@ export default function Pendencias() {
     'Dias desde o pedido': p.data_pedido ? diasEntre(p.data_pedido) : '', 'Situação no Sitallcom': p.situacao || '', 'Conta atual': p.conta_atual || '',
     Comercial: p.comercial || '', Status: statusDe(p), 'Recebido em': p.devolvido_em ? fmtDataHora(p.devolvido_em) : '',
     'Bipada em': p.devolvido_ref || '', 'Bipada por': p.devolvido_por_nome || '',
+    'Motivo sem retorno': semRetorno(p) ? p.retorno : '', 'Alinhamento': p.retorno_obs || '', 'Encerrada em': p.retorno_em ? fmtDataHora(p.retorno_em) : '',
+    'Encerrada por': p.retorno_por_nome || '', 'Comprovantes': (p.retorno_anexos || []).map((a) => a.nome).join(' / '),
   })
   const hoje = new Date().toISOString().slice(0, 10)
 
@@ -90,9 +151,10 @@ export default function Pendencias() {
         </div>
       )}
 
-      <div className="grid g4" style={{ marginBottom: 16 }}>
+      <div className="grid g5" style={{ marginBottom: 16 }}>
         <div className="kpi destaque clicavel" onClick={() => setFiltroStatus('Pendente')}><div className="rot">Pendentes de retorno</div><div className="val">{faltando.length}</div><div className="det">{mais90} com pedido há mais de 90 dias</div></div>
         <div className="kpi clicavel" onClick={() => setFiltroStatus('Recebido')}><div className="rot">Recebidos via bipagem</div><div className="val">{devolvidas.length}</div><div className="det">baixa automática ao bipar</div></div>
+        <div className="kpi clicavel" onClick={() => setFiltroStatus('Sem retorno')}><div className="rot">Encerradas sem retorno</div><div className="val">{encerradas.length}</div><div className="det">{encerradas.filter((p) => p.retorno === SEM_RETORNO[0]).length} cancelamento · {encerradas.filter((p) => p.retorno === SEM_RETORNO[1]).length} pago(s)</div></div>
         <div className="kpi clicavel" onClick={() => setFiltroStatus('')}><div className="rot">Total da lista</div><div className="val">{lista.length}</div><div className="det">{new Set(lista.map((p) => p.pedido_as)).size} pedido(s) AS · {clientes.length} cliente(s)</div></div>
         <div className="kpi"><div className="rot">Cliente com mais pendências</div><div className="val" style={{ fontSize: 20 }}>{porCliente[0]?.[0] || '—'}</div><div className="det">{porCliente[0] ? `${porCliente[0][1]} ID(s) pendente(s)` : ''}</div></div>
       </div>
@@ -108,18 +170,28 @@ export default function Pendencias() {
         <div className="form-linha">
           <label className="campo">Buscar<input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="ID, pedido, cliente ou comercial" /></label>
           <label className="campo">Status
-            <select value={filtroStatus} onChange={(e) => setFiltroStatus(e.target.value)}><option value="">Todas</option><option>Pendente</option><option>Recebido</option></select>
+            <select value={filtroStatus} onChange={(e) => setFiltroStatus(e.target.value)}><option value="">Todas</option><option>Pendente</option><option>Recebido</option><option>Sem retorno</option></select>
           </label>
           <label className="campo">Cliente
             <select value={cliente} onChange={(e) => setCliente(e.target.value)}><option value="">Todos</option>{clientes.map((c) => <option key={c}>{c}</option>)}</select>
           </label>
         </div>
+        {podeEncerrar && pendentesVisiveis.length > 0 && (
+          <div className="chips" style={{ marginTop: 12, alignItems: 'center' }}>
+            <span className="muted">Cancelamento ou já pago? Marque os IDs e</span>
+            <button className="btn laranja peq" disabled={!selecionadas.length} onClick={() => setEncerrando(selecionadas)}>Encerrar sem retorno ({selecionadas.length})</button>
+            {selecionadas.length > 0 && <button className="btn peq" onClick={() => setSel(new Set())}>Limpar seleção</button>}
+          </div>
+        )}
         <div style={{ overflowX: 'auto', marginTop: 12 }}>
           {!filtrada.length ? <div className="vazio">{lista.length ? 'Nenhuma pendência com esses filtros.' : 'Nenhuma pendência importada ainda.'}</div> : (
             <table>
-              <thead><tr><th>ID</th><th>Pedido AS</th><th>Cliente</th><th>Data do pedido</th><th>Dias</th><th>No Sitallcom</th><th>Comercial</th><th>Status</th>{gestao && <th />}</tr></thead>
+              <thead><tr>{podeEncerrar && <th style={{ width: 28 }}><input type="checkbox" title="Marcar todos os pendentes da lista"
+                checked={pendentesVisiveis.length > 0 && pendentesVisiveis.every((p) => sel.has(p.id))}
+                onChange={(e) => setSel(e.target.checked ? new Set(pendentesVisiveis.map((p) => p.id)) : new Set())} /></th>}<th>ID</th><th>Pedido AS</th><th>Cliente</th><th>Data do pedido</th><th>Dias</th><th>No Sitallcom</th><th>Comercial</th><th>Status</th>{podeEncerrar && <th />}</tr></thead>
               <tbody>{filtrada.slice(0, 1000).map((p) => (
                 <tr key={p.id}>
+                  {podeEncerrar && <td>{statusDe(p) === 'Pendente' && <input type="checkbox" checked={sel.has(p.id)} onChange={() => alternar(p.id)} />}</td>}
                   <td className="mono">{p.serial}</td>
                   <td className="mono">{p.pedido_as || '—'}</td>
                   <td>{p.cliente || '—'}</td>
@@ -129,8 +201,13 @@ export default function Pendencias() {
                   <td>{p.comercial || '—'}</td>
                   <td>{p.devolvido_em
                     ? <><Badge s="Boa">Recebido</Badge> <span className="muted" style={{ fontSize: 12 }}>{fmtDataHora(p.devolvido_em)}{p.devolvido_ref && ` · ${p.devolvido_ref}`}</span></>
+                    : semRetorno(p) ? <><Badge s="Cancelado">{p.retorno}</Badge><DetalheSemRetorno p={p} /></>
                     : <Badge s="Ruim">Pendente</Badge>}</td>
-                  {gestao && <td>{p.devolvido_em && <button className="btn peq" title="Volta a pendência para Pendente" onClick={async () => {
+                  {podeEncerrar && <td>{statusDe(p) === 'Pendente' && <button className="btn peq" onClick={() => setEncerrando([p])}>Sem retorno…</button>}
+                    {semRetorno(p) && <button className="btn peq" title="Volta para Pendente" onClick={async () => {
+                      if (await confirmar(`Reabrir a pendência de ${p.serial}? Ela volta para Pendente (o registro do alinhamento fica na auditoria).`)) { await desfazerBaixaPendencia(user, p); carregar() }
+                    }}>Reabrir</button>}
+                    {gestao && p.devolvido_em && <button className="btn peq" title="Volta a pendência para Pendente" onClick={async () => {
                     if (await confirmar(`Desfazer a baixa de ${p.serial}? Ela volta para Pendente.`)) { await desfazerBaixaPendencia(user, p); carregar() }
                   }}>Desfazer</button>}</td>}
                 </tr>
@@ -140,6 +217,8 @@ export default function Pendencias() {
           {filtrada.length > 1000 && <div className="muted" style={{ marginTop: 8 }}>Mostrando 1.000 de {filtrada.length}. Use a busca ou baixe a lista completa.</div>}
         </div>
       </div>
+      {encerrando && <EncerrarSemRetorno pendencias={encerrando} onClose={() => setEncerrando(null)}
+        onFeito={() => { setEncerrando(null); setSel(new Set()); carregar() }} />}
     </>
   )
 }

@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { useApp } from '../contexto.jsx'
 import { Badge } from '../componentes.jsx'
 import { biparPeca, cancelarLoteSc, marcarRetirada, confirmarDecisaoSc, removerPecaBipada, concluirLoteSc, concluirRecebimento, definirModelo, definirModeloLote, incluirListaNoLoteSc, incluirNoLoteSc, incluirNoPedidoSemIds, registrarSemConhecimento } from '../lib/api.js'
-import { MODELOS, NAO_IDENTIFICADO, aguardandoIds, analiseFechada, fmtData, fmtDataHora, parseIds, separarLeitura, textoEsperada, totaisPorModelo } from '../lib/regras.js'
+import { MODELOS, NAO_IDENTIFICADO, aguardandoIds, analiseFechada, fmtData, fmtDataHora, parseIds, semRetorno, separarLeitura, textoEsperada, totaisPorModelo } from '../lib/regras.js'
 import { NovoLoteSc } from './LotesSc.jsx'
 import { ParaRetirar } from './Recebimento.jsx'
 import { avisar, confirmar, guardar } from '../lib/dialogos.js'
@@ -20,6 +20,12 @@ function bipe(ok) {
 // Aviso quando o ID bipado é uma pendência de devolução de assistência (pedido AS).
 function AvisoPendencia({ p }) {
   if (!p) return null
+  if (semRetorno(p) && !p.devolvido_em) return (
+    <div className="alerta warn" style={{ marginTop: 10, display: 'block', fontSize: 15 }}>
+      <div><b>⚠ Este equipamento estava encerrado sem retorno pelo Suporte</b> · {p.retorno}</div>
+      <div style={{ fontSize: 13, marginTop: 2 }}>Pedido <span className="mono">{p.pedido_as || '—'}</span> · cliente {p.cliente || '—'}{p.retorno_obs && <> · {p.retorno_obs}</>}. Avise o Suporte que ele chegou.</div>
+    </div>
+  )
   if (p.retorno && !p.devolvido_em) return (
     <div className="alerta info" style={{ marginTop: 10, display: 'block', fontSize: 15 }}>
       <div><b>ℹ Equipamento de assistência com retorno já registrado</b> · {p.retorno}{p.conta_atual && ` (${p.conta_atual})`}</div>
