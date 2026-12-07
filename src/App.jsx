@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { backend } from './lib/backend.js'
 import { ProvedorDados, useApp } from './contexto.jsx'
-import { diasParado } from './lib/regras.js'
+import { atdParado, diasParado } from './lib/regras.js'
 import { Modal, VisualizadorLaudo } from './componentes.jsx'
 import { avisar } from './lib/dialogos.js'
 import AbrirPedido from './pages/AbrirPedido.jsx'
@@ -17,6 +17,7 @@ import Configuracoes from './pages/Configuracoes.jsx'
 import Pendencias from './pages/Pendencias.jsx'
 import JaVoltaram from './pages/JaVoltaram.jsx'
 import Recebimento from './pages/Recebimento.jsx'
+import Atendimentos from './pages/Atendimentos.jsx'
 import Dialogos from './Dialogos.jsx'
 
 // Avisa quando há uma versão nova publicada (a aba aberta continua rodando a antiga até recarregar).
@@ -48,6 +49,7 @@ function AvisoNovaVersao() {
 }
 
 const ABAS = [
+  { id: 'atendimentos', nome: 'Atendimentos', perfis: ['suporte', 'gestao'], C: Atendimentos },
   { id: 'abrir', nome: 'Abrir pedido', perfis: ['suporte', 'gestao'], C: AbrirPedido },
   { id: 'suporte', nome: 'Painel do Suporte', perfis: ['suporte', 'gestao'], C: PainelSuporte },
   { id: 'bipagem', nome: 'Bipagem e recebimento', perfis: ['laboratorio', 'gestao', 'recebimento'], C: Bipagem },
@@ -179,6 +181,8 @@ function Casca() {
   const instrucoesLab = dados.semConhecimento.filter((s) => s.status === 'Aguardando laboratório' ||
     (s.status === 'Resolvido' && s.pedido_id && dados.pecas.some((p) => p.pedido_id === s.pedido_id && p.serial === s.serial && p.status === 'Recebida'))).length
   const paraRetirar = (dados.chegadas || []).filter((c) => c.status === 'Aguardando retirada').length
+  const atdNaFila = dados.atendimentos.filter((a) => a.status === 'Aberto').length
+  const atdParados = dados.atendimentos.filter((a) => atdParado(a)).length
   const C = aba.C
   return (
     <div className="app">
@@ -200,6 +204,8 @@ function Casca() {
           <button key={a.id} className={a.id === aba.id ? 'ativa' : ''} onClick={() => irPara(a.id)}>
             {a.nome}
             {a.id === 'suporte' && alertasSuporte > 0 && <span className="badge b-bad">{alertasSuporte}</span>}
+            {a.id === 'atendimentos' && atdParados > 0 && <span className="badge b-bad" title="Atendimentos parados há mais de 24 h">{atdParados}</span>}
+            {a.id === 'atendimentos' && !atdParados && atdNaFila > 0 && <span className="badge b-info" title="Atendimentos na fila (ainda não atendidos)">{atdNaFila}</span>}
             {a.id === 'destinacao' && aguardandoDestino > 0 && <span className="badge b-warn">{aguardandoDestino}</span>}
             {a.id === 'bipagem' && instrucoesLab > 0 && <span className="badge b-warn" title="Instruções do Suporte para peças sem conhecimento">{instrucoesLab}</span>}
             {a.id === 'bipagem' && paraRetirar > 0 && user.perfil !== 'recebimento' && <span className="badge b-info" title="Equipamentos disponíveis para retirada no recebimento">📦 {paraRetirar}</span>}

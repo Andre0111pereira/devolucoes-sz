@@ -541,3 +541,67 @@ create policy "pedidos insert retorno assistencia" on public.pedidos for insert 
 -- =====================================================================
 alter table public.pedidos add column if not exists analise_iniciada_em timestamptz;
 alter table public.pedidos add column if not exists analise_iniciada_por_nome text;
+
+-- =====================================================================
+-- Atendimentos do Suporte (tickets ATD-AAAA-0001)
+-- O cliente chama, o Suporte registra o atendimento; ele termina resolvido
+-- na conversa ou vira um pedido DEV/AST ligado ao ticket (pedidos.atendimento_id).
+-- Rode uma vez no SQL Editor do Supabase (também está no fim do schema.sql).
+-- =====================================================================
+create table if not exists public.atendimentos (
+  id uuid primary key default gen_random_uuid(),
+  numero text not null unique,       -- ATD-2026-0001 (mesma numeração dos pedidos, tipo 'ATD')
+  ano int not null,
+  seq int not null,
+  cliente text not null,
+  contato_nome text,
+  contato_telefone text,
+  contato_email text,
+  canal text not null default 'Telefone',      -- Telefone, WhatsApp, E-mail, Outro
+  categoria text not null default 'Outros',     -- lista em config (atd_categorias)
+  prioridade text not null default 'Normal' check (prioridade in ('Normal','Alta','Urgente')),
+  assunto text not null,
+  descricao text,
+  seriais jsonb not null default '[]'::jsonb,   -- IDs citados pelo cliente
+  status text not null default 'Aberto'
+    check (status in ('Aberto','Em atendimento','Aguardando cliente','Virou pedido','Resolvido','Cancelado')),
+  solucao text,
+  criado_em timestamptz not null default now(),
+  criado_por_nome text,
+  primeira_resposta_em timestamptz,
+  atualizado_em timestamptz not null default now(),
+  encerrado_em timestamptz,
+  encerrado_por_nome text
+);
+create table if not exists public.atendimento_interacoes (
+  id uuid primary key default gen_random_uuid(),
+  atendimento_id uuid not null references public.atendimentos(id) on delete cascade,
+  tipo text not null default 'nota',            -- abertura, nota, contato, status, pedido, edicao
+  texto text,
+  em timestamptz not null default now(),
+  por_nome text,
+  criado_em timestamptz not null default now()
+);
+create index if not exists atendimento_interacoes_atd_idx on public.atendimento_interacoes(atendimento_id);
+alter table public.pedidos add column if not exists atendimento_id uuid references public.atendimentos(id) on delete set null;
+alter table public.pedidos add column if not exists chamado text;
+
+alter table public.atendimentos enable row level security;
+alter table public.atendimento_interacoes enable row level security;
+grant select, insert, update on public.atendimentos to authenticated;
+grant select, insert on public.atendimento_interacoes to authenticated;
+drop policy if exists "leitura autenticados" on public.atendimentos;
+create policy "leitura autenticados" on public.atendimentos for select to authenticated using (true);
+drop policy if exists "atendimentos escrita" on public.atendimentos;
+create policy "atendimentos escrita" on public.atendimentos for insert to authenticated with check (meu_perfil() in ('suporte','gestao'));
+drop policy if exists "atendimentos update" on public.atendimentos;
+create policy "atendimentos update" on public.atendimentos for update to authenticated
+  using (meu_perfil() in ('suporte','gestao')) with check (meu_perfil() in ('suporte','gestao'));
+drop policy if exists "leitura autenticados" on public.atendimento_interacoes;
+create policy "leitura autenticados" on public.atendimento_interacoes for select to authenticated using (true);
+drop policy if exists "interacoes insert" on public.atendimento_interacoes;
+create policy "interacoes insert" on public.atendimento_interacoes for insert to authenticated with check (meu_perfil() in ('suporte','gestao'));
+do $$ begin
+  begin alter publication supabase_realtime add table public.atendimentos; exception when others then null; end;
+  begin alter publication supabase_realtime add table public.atendimento_interacoes; exception when others then null; end;
+end $$;

@@ -236,3 +236,19 @@ export function separarLeitura(texto) {
   }
   return out
 }
+
+// ---------------- Atendimentos (tickets do Suporte) ----------------
+export const CANAIS_ATD = ['Telefone', 'WhatsApp', 'E-mail', 'Outro']
+export const CATEGORIAS_ATD = ['Dúvida/uso', 'Configuração', 'Falha de equipamento', 'Troca/Devolução', 'Outros']
+export const PRIORIDADES_ATD = ['Normal', 'Alta', 'Urgente']
+// Em aberto: o Suporte ainda está tratando. "Virou pedido": acompanha o pedido no laboratório.
+export const STATUS_ATD_ABERTOS = ['Aberto', 'Em atendimento', 'Aguardando cliente']
+export const STATUS_ATD = [...STATUS_ATD_ABERTOS, 'Virou pedido', 'Resolvido', 'Cancelado']
+export const atdEmAberto = (a) => STATUS_ATD_ABERTOS.includes(a?.status)
+export const atdEncerrado = (a) => a?.status === 'Resolvido' || a?.status === 'Cancelado'
+export const HORAS_ATD_PARADO = 24
+// Parado: o Suporte ainda não respondeu (ou não mexeu) há mais de 24 h. "Aguardando cliente" não conta.
+export const atdParado = (a, agora = Date.now()) =>
+  ['Aberto', 'Em atendimento'].includes(a?.status) && agora - new Date(a.atualizado_em || a.criado_em).getTime() > HORAS_ATD_PARADO * 3600000
+// Tipo de pedido sugerido ao gerar pedido a partir do atendimento.
+export const tipoPedidoDaCategoria = (c) => (c === 'Troca/Devolução' ? 'DEV' : 'AST')

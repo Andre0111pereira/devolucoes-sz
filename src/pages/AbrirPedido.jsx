@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useApp } from '../contexto.jsx'
 import { criarPedido, pedidosAbertosComSerial } from '../lib/api.js'
-import { MODELOS, NAO_IDENTIFICADO, atendimentoVazio, modeloPorId, parseIds, totaisPorModelo, fmtDataHora } from '../lib/regras.js'
+import { MODELOS, NAO_IDENTIFICADO, atendimentoVazio, modeloPorId, parseIds, totaisPorModelo, fmtDataHora, tipoPedidoDaCategoria } from '../lib/regras.js'
 import { CamposAtendimento, EscolherAnexos } from '../atendimento.jsx'
+import { guardar } from '../lib/dialogos.js'
+import { CHAVE_PEDIDO_DE_ATD } from './Atendimentos.jsx'
 
 export default function AbrirPedido({ irPara }) {
   const { user, dados, recarregar } = useApp()
@@ -26,6 +28,22 @@ export default function AbrirPedido({ irPara }) {
   const [criado, setCriado] = useState(null)
   const [agora, setAgora] = useState(new Date())
   const bipRef = useRef()
+  const [atdOrigem, setAtdOrigem] = useState(null) // ticket que originou o pedido
+
+  // Veio do "Gerar pedido" de um atendimento: já preenche com os dados do ticket.
+  useEffect(() => {
+    const id = guardar.get(CHAVE_PEDIDO_DE_ATD)
+    if (!id) return
+    guardar.del(CHAVE_PEDIDO_DE_ATD)
+    const a = dados.atendimentos.find((x) => x.id === id)
+    if (!a) return
+    setAtdOrigem(a)
+    setTipo(tipoPedidoDaCategoria(a.categoria))
+    setCliente(a.cliente)
+    setProblema([a.assunto, a.descricao].filter(Boolean).join(' · '))
+    if (Array.isArray(a.seriais) && a.seriais.length) setTexto(a.seriais.join('\n'))
+    setAtendimento((v) => ({ ...v, contato_nome: a.contato_nome || '', contato_telefone: a.contato_telefone || '' }))
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { const t = setInterval(() => setAgora(new Date()), 30000); return () => clearInterval(t) }, [])
 
@@ -60,8 +78,9 @@ export default function AbrirPedido({ irPara }) {
     setSalvando(true)
     try {
       const p = await criarPedido(user, { tipo, cliente, retornavel, observacao: obs, problemaReportado: problema, atendimento, anexos,
-        idsNaChegada, qtdEstimada, clienteSemIds: cliente.trim() && idsNaChegada ? lembrarSemIds : (clienteCad?.sem_ids && !idsNaChegada ? false : undefined), itens })
-      setCriado(p)
+        idsNaChegada, qtdEstimada, atendimentoId: atdOrigem?.id, clienteSemIds: cliente.trim() && idsNaChegada ? lembrarSemIds : (clienteCad?.sem_ids && !idsNaChegada ? false : undefined), itens })
+      setCriado({ ...p, atdNumero: atdOrigem?.numero, atdId: atdOrigem?.id })
+      setAtdOrigem(null)
       setTexto(''); setObs(''); setManuais({}); setCliente(''); setProblema(''); setReportados({}); setAtendimento(atendimentoVazio()); setAnexos([]); setIdsNaChegada(false); setQtdEstimada(''); setLembrarSemIds(false)
       recarregar()
     } catch (e) { setErro(e.message) }
@@ -83,10 +102,20 @@ export default function AbrirPedido({ irPara }) {
         {criado && (
           <div className="alerta ok" style={{ marginBottom: 14 }}>
             <div>Pedido <b className="mono">{criado.numero}</b> aberto para <b>{criado.cliente}</b>{criado.ids_na_chegada && !criado.qtd_esperada ? ' · IDs serão identificados na chegada' : ` com ${criado.qtd_esperada} peça(s)`}.</div>
-            <div className="acoes"><button className="btn peq" onClick={() => irPara('suporte')}>Ver no painel</button></div>
+            {criado.atdNumero && <div>Ligado ao atendimento <b className="mono">{criado.atdNumero}</b>: o andamento aparece no ticket.</div>}
+            <div className="acoes">
+              {criado.atdId && <button className="btn peq" onClick={() => { guardar.set('sz_atd_aberto', criado.atdId); irPara('atendimentos') }}>Voltar ao atendimento</button>}
+              <button className="btn peq" onClick={() => irPara('suporte')}>Ver no painel</button>
+            </div>
           </div>
         )}
 
+        {atdOrigem && (
+          <div className="alerta info" style={{ marginBottom: 14 }}>
+            <div>Pedido a partir do atendimento <b className="mono">{atdOrigem.numero}</b> · {atdOrigem.assunto}. Confira os dados e salve.</div>
+            <div className="acoes"><button className="btn peq" onClick={() => setAtdOrigem(null)} title="Abrir o pedido sem ligar ao ticket">Desvincular</button></div>
+          </div>
+        )}
         <div className="grid">
           <div className="form-linha">
             <label className="campo">Tipo

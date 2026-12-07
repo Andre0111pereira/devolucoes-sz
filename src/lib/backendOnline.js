@@ -5,7 +5,7 @@ import { definirBaixador, guardarFixo } from './dialogos.js'
 
 // Coleções mantidas em memória e atualizadas ao vivo. As demais (auditoria, datas de saída,
 // numeração) são consultadas quando precisa.
-const AO_VIVO = ['pedidos', 'pecas', 'sem_conhecimento', 'lotes_suntech', 'lotes_sc', 'chegadas', 'clientes', 'config']
+const AO_VIVO = ['pedidos', 'pecas', 'sem_conhecimento', 'lotes_suntech', 'lotes_sc', 'chegadas', 'atendimentos', 'clientes', 'config']
 
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2))
 const limpo = (obj) => JSON.parse(JSON.stringify(obj)) // remove undefined

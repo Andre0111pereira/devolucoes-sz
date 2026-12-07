@@ -1,6 +1,6 @@
 // Operações do sistema (usadas pelas telas). Toda ação relevante gera registro de auditoria.
 import { backend as db } from './backend.js'
-import { CAMPOS_ATENDIMENTO, DIAG_PADRAO, DESTINOS_FINAIS, linhasDe, analiseFechada, calcularStatus, fotosDe, fmtData, modeloPorId, reduzirImagem, verificarGarantia, NAO_IDENTIFICADO } from './regras.js'
+import { CAMPOS_ATENDIMENTO, CATEGORIAS_ATD, DIAG_PADRAO, atdEncerrado, DESTINOS_FINAIS, linhasDe, analiseFechada, calcularStatus, fotosDe, fmtData, modeloPorId, reduzirImagem, verificarGarantia, NAO_IDENTIFICADO } from './regras.js'
 import { gerarLaudoPdf } from './laudo.js'
 
 const agora = () => new Date().toISOString()
@@ -21,6 +21,7 @@ export async function lerConfig() {
   const c = Object.fromEntries(rows.map((r) => [r.chave, r.valor]))
   return { dias_alerta_parado: Number(c.dias_alerta_parado || 7), garantia_padrao_dias: Number(c.garantia_padrao_dias || 90), email_suporte: c.email_suporte || '',
     analista_laudo: c.analista_laudo || '',
+    atd_categorias: c.atd_categorias ? linhasDe(c.atd_categorias) : CATEGORIAS_ATD,
     diag: Object.fromEntries(Object.keys(DIAG_PADRAO).map((k) => [k, c[`diag_${k}`] ? linhasDe(c[`diag_${k}`]) : DIAG_PADRAO[k]])) }
 }
 
@@ -52,7 +53,7 @@ function limparAtendimento(v = {}) {
 }
 
 export async function criarPedido(user, { tipo, cliente, retornavel, observacao, problemaReportado, atendimento, anexos = [], clienteSemNf,
-  idsNaChegada = false, qtdEstimada, clienteSemIds, origemLote, origem, itens }) {
+  idsNaChegada = false, qtdEstimada, clienteSemIds, origemLote, origem, atendimentoId, itens }) {
   if (!itens.length && !idsNaChegada && !origemLote) throw new Error('Informe ao menos um ID de peça, ou marque que os IDs serão identificados na chegada.')
   const dadosAtendimento = limparAtendimento(atendimento || {})
   const semModelo = itens.filter((i) => !i.modelo || i.modelo === NAO_IDENTIFICADO)
@@ -76,6 +77,7 @@ export async function criarPedido(user, { tipo, cliente, retornavel, observacao,
     ...dadosAtendimento,
     lote_sc_id: origemLote?.id || null, processo_externo: origemLote?.processo_externo || null,
     ...(origem ? { origem } : {}),
+    ...(atendimentoId ? { atendimento_id: atendimentoId } : {}),
     ids_na_chegada: !!idsNaChegada, qtd_estimada: idsNaChegada && Number(qtdEstimada) > 0 ? Number(qtdEstimada) : null, recebimento_fechado: false,
     observacao: observacao || null, problema_reportado: problemaReportado?.trim() || null, status: 'Pendente de chegada', qtd_esperada: itens.length, qtd_recebida: 0,
     criado_por: db.modo === 'supabase' ? user.id : null, criado_por_nome: user.nome, criado_em: agora(),
@@ -84,6 +86,7 @@ export async function criarPedido(user, { tipo, cliente, retornavel, observacao,
   if (itens.length) await db.insert('pecas', itens.map((i) => ({ pedido_id: pedido.id, serial: i.serial, modelo: i.modelo, status: 'Esperada',
     problema_reportado: i.problema_reportado?.trim() || problemaReportado?.trim() || null })))
   await auditar(user, `Abriu o pedido ${pedido.numero}`, 'pedido', pedido.id, { cliente: nomeCliente, pecas: itens.length, tipo })
+  if (atendimentoId) await ligarPedidoAoAtendimento(user, atendimentoId, pedido)
   if (anexos.length) return adicionarAnexos(user, pedido.id, anexos)
   return pedido
 }
@@ -853,3 +856,88 @@ export async function desfazerBaixaPendencia(user, pend) {
 }
 
 export const listar = (t, m) => db.list(t, m)
+
+// ---------------- Atendimentos (tickets do Suporte) ----------------
+// O ticket é a porta de entrada: o cliente chama, o Suporte registra, e o atendimento termina
+// resolvido na conversa ou vira um pedido DEV/AST que continua ligado ao ticket.
+async function registrarInteracao(user, atendimentoId, tipo, texto) {
+  const [i] = await db.insert('atendimento_interacoes', { atendimento_id: atendimentoId, tipo, texto, por_nome: user.nome, em: agora() })
+  return i
+}
+
+export async function interacoesDoAtendimento(atendimentoId) {
+  const lista = await db.list('atendimento_interacoes', { atendimento_id: atendimentoId })
+  return lista.sort((a, b) => String(a.em).localeCompare(String(b.em)))
+}
+
+export async function criarAtendimento(user, { cliente, contato_nome, contato_telefone, contato_email, canal, categoria, prioridade, assunto, descricao, seriais, emAtendimento }) {
+  const nomeCliente = (cliente || '').trim()
+  if (!nomeCliente) throw new Error('Informe o cliente.')
+  if (!(assunto || '').trim()) throw new Error('Informe o assunto (resumo do que o cliente precisa).')
+  if (!(await db.list('clientes', { nome: nomeCliente })).length) await db.insert('clientes', { nome: nomeCliente })
+  const num = await db.proximoNumero('ATD')
+  const t = agora()
+  const limpa = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null)
+  const [atd] = await db.insert('atendimentos', {
+    numero: num.numero, ano: num.ano, seq: num.seq, cliente: nomeCliente,
+    contato_nome: limpa(contato_nome), contato_telefone: limpa(contato_telefone), contato_email: limpa(contato_email),
+    canal: canal || 'Telefone', categoria: categoria || 'Outros', prioridade: prioridade || 'Normal',
+    assunto: assunto.trim(), descricao: limpa(descricao), seriais: seriais || [],
+    status: emAtendimento ? 'Em atendimento' : 'Aberto', primeira_resposta_em: emAtendimento ? t : null,
+    criado_em: t, criado_por_nome: user.nome, atualizado_em: t,
+  })
+  await registrarInteracao(user, atd.id, 'abertura', `Atendimento aberto (${atd.canal})${emAtendimento ? ' com o cliente na linha' : ''}.`)
+  await auditar(user, `Abriu o atendimento ${atd.numero}`, 'atendimento', atd.id, { cliente: nomeCliente, categoria: atd.categoria })
+  return atd
+}
+
+// Mudança de status, nota interna ou registro de contato com o cliente.
+export async function movimentarAtendimento(user, atd, { status, texto, tipo = 'nota', solucao }) {
+  const [atual] = await db.list('atendimentos', { id: atd.id })
+  if (!atual) throw new Error('Atendimento não encontrado.')
+  const t = agora()
+  const patch = { atualizado_em: t }
+  if (!atual.primeira_resposta_em && (tipo === 'contato' || (status && status !== 'Aberto'))) patch.primeira_resposta_em = t
+  if (status && status !== atual.status) {
+    patch.status = status
+    if (status === 'Resolvido' || status === 'Cancelado') {
+      patch.encerrado_em = t; patch.encerrado_por_nome = user.nome
+      if (solucao?.trim()) patch.solucao = solucao.trim()
+    } else if (atdEncerrado(atual)) { patch.encerrado_em = null; patch.encerrado_por_nome = null }
+  }
+  const atualizado = await db.update('atendimentos', atd.id, patch)
+  const partes = []
+  if (patch.status) partes.push(`Status: ${atual.status} → ${patch.status}.`)
+  if (solucao?.trim()) partes.push(`Solução: ${solucao.trim()}`)
+  if (texto?.trim()) partes.push(texto.trim())
+  if (partes.length) await registrarInteracao(user, atd.id, patch.status && !texto?.trim() ? 'status' : tipo, partes.join(' '))
+  if (patch.status) await auditar(user, `Atendimento ${atual.numero}: ${atual.status} → ${patch.status}`, 'atendimento', atd.id)
+  return atualizado
+}
+
+export async function editarAtendimento(user, atd, campos) {
+  const permitidos = ['contato_nome', 'contato_telefone', 'contato_email', 'canal', 'categoria', 'prioridade', 'assunto', 'descricao']
+  const [atual] = await db.list('atendimentos', { id: atd.id })
+  const patch = {}
+  for (const k of permitidos) {
+    if (!(k in campos)) continue
+    const v = typeof campos[k] === 'string' ? campos[k].trim() || null : campos[k]
+    if ((atual[k] ?? null) !== v) patch[k] = v
+  }
+  if (!Object.keys(patch).length) return atual
+  const atualizado = await db.update('atendimentos', atd.id, { ...patch, atualizado_em: agora() })
+  await registrarInteracao(user, atd.id, 'edicao', 'Alterou ' + Object.keys(patch).map((k) => `${k.replace('contato_', '')}${patch[k] ? `: ${patch[k]}` : ' (vazio)'}`).join('; ') + '.')
+  return atualizado
+}
+
+// Chamado pelo criarPedido quando o pedido nasce de um atendimento.
+async function ligarPedidoAoAtendimento(user, atendimentoId, pedido) {
+  try {
+    const [atd] = await db.list('atendimentos', { id: atendimentoId })
+    if (!atd) return
+    const t = agora()
+    await db.update('atendimentos', atd.id, { status: 'Virou pedido', atualizado_em: t, ...(atd.primeira_resposta_em ? {} : { primeira_resposta_em: t }) })
+    if (!pedido.chamado) await db.update('pedidos', pedido.id, { chamado: atd.numero })
+    await registrarInteracao(user, atd.id, 'pedido', `Gerou o pedido ${pedido.numero} (${pedido.tipo === 'DEV' ? 'devolução' : 'assistência'}). O andamento no laboratório aparece neste atendimento.`)
+  } catch (e) { console.warn('Falha ao ligar o pedido ao atendimento', e) }
+}

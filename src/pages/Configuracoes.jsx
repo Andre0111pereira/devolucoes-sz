@@ -32,6 +32,8 @@ export default function Configuracoes() {
   const [perfis, setPerfis] = useState([])
   const [listas, setListas] = useState(() => Object.fromEntries(Object.entries(dados.cfg.diag).map(([k, v]) => [k, v.join('\n')])))
   const [msgListas, setMsgListas] = useState('')
+  const [categoriasAtd, setCategoriasAtd] = useState(() => dados.cfg.atd_categorias.join('\n'))
+  const [msgCategorias, setMsgCategorias] = useState('')
 
   // Últimos 2.000 registros. As linhas "db:" são o rastro técnico gravado pelo banco; ficam ocultas aqui.
   const carregarAudit = () => backend.recentes('auditoria', 'em', 2000).then((r) => setAudit(r.filter((a) => !String(a.acao).startsWith('db:'))))
@@ -76,6 +78,17 @@ export default function Configuracoes() {
             await salvarConfig(user, Object.fromEntries(Object.entries(listas).map(([k, v]) => [`diag_${k}`, v])))
             setMsgListas('Listas salvas.'); recarregar(); carregarAudit()
           }}>Salvar listas</button></div>
+        </div>
+
+        <div className="card">
+          <h2 style={{ marginBottom: 6 }}>Categorias de atendimento <small>· uma por linha</small></h2>
+          <p className="muted" style={{ marginTop: 0 }}>Aparecem para o Suporte ao abrir um atendimento (ticket) e nos Indicadores. "Troca/Devolução" sugere pedido DEV; as demais, AST.</p>
+          <textarea rows={7} value={categoriasAtd} onChange={(e) => setCategoriasAtd(e.target.value)} style={{ width: '100%' }} />
+          {msgCategorias && <div className="alerta ok" style={{ marginTop: 8 }}>{msgCategorias}</div>}
+          <div style={{ marginTop: 8 }}><button className="btn primario" onClick={async () => {
+            await salvarConfig(user, { atd_categorias: categoriasAtd })
+            setMsgCategorias('Categorias salvas.'); recarregar(); carregarAudit()
+          }}>Salvar categorias</button></div>
         </div>
 
         <div className="card">

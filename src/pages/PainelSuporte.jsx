@@ -6,6 +6,7 @@ import { BadgeLote, DetalheLoteSc, resumoTotais } from './LotesSc.jsx'
 import { ETAPA, STATUS, TRATATIVAS, aguardandoIds, analiseFechada, diasParado, fmtData, fmtDataHora, textoEsperada } from '../lib/regras.js'
 import { avisar } from '../lib/dialogos.js'
 import QuadroLab from './QuadroLab.jsx'
+import { ResumoAtendimentos } from './Atendimentos.jsx'
 
 function ResolverSC({ reg, onClose }) {
   const { user, dados, recarregar } = useApp()
@@ -168,6 +169,7 @@ export default function PainelSuporte({ irPara }) {
           <div className="det">{scAbertos.length} peça(s) avulsa(s) · {lotesAguardando.length} recebimento(s) sem pedido</div></div>
       </div>
 
+      <ResumoAtendimentos irPara={irPara} />
       <QuadroLab onAbrir={(p) => setAberto(p)} />
 
       {(scAbertos.length > 0 || parados.length > 0 || lotesAguardando.length > 0) && (

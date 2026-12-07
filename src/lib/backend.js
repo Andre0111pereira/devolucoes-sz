@@ -127,7 +127,7 @@ function supabaseBackend() {
     },
     subscribe(cb) {
       const ch = sb.channel('mudancas')
-      for (const t of ['pedidos', 'pecas', 'sem_conhecimento', 'lotes_suntech', 'lotes_sc', 'chegadas'])
+      for (const t of ['pedidos', 'pecas', 'sem_conhecimento', 'lotes_suntech', 'lotes_sc', 'chegadas', 'atendimentos', 'atendimento_interacoes'])
         ch.on('postgres_changes', { event: '*', schema: 'public', table: t }, () => cb(t))
       ch.subscribe()
       return () => sb.removeChannel(ch)
@@ -139,7 +139,7 @@ function supabaseBackend() {
 // Base vazia para o teste em campo (só os parâmetros padrão).
 const ZERADO = !!import.meta.env.VITE_ZERADO
 function baseVazia() {
-  return { pedidos: [], pecas: [], sem_conhecimento: [], lotes_suntech: [], lotes_sc: [], chegadas: [], clientes: [], saidas: [], auditoria: [],
+  return { pedidos: [], pecas: [], sem_conhecimento: [], lotes_suntech: [], lotes_sc: [], chegadas: [], atendimentos: [], atendimento_interacoes: [], clientes: [], saidas: [], auditoria: [],
     config: [
       { id: 'cfg-1', chave: 'dias_alerta_parado', valor: '7' },
       { id: 'cfg-2', chave: 'garantia_padrao_dias', valor: '90' },

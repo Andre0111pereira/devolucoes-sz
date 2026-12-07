@@ -44,7 +44,8 @@ export default function Indicadores() {
     const pecas = dados.pecas.filter((p) => ids.has(p.pedido_id))
     const sc = dados.semConhecimento.filter((s) => noPeriodo(s.bipado_em))
     const lotes = dados.lotesSc.filter((l) => noPeriodo(l.criado_em))
-    return { pedidos, pecas, sc, lotes }
+    const atds = (dados.atendimentos || []).filter((a) => noPeriodo(a.criado_em) && (!cliente || a.cliente === cliente))
+    return { pedidos, pecas, sc, lotes, atds }
   }, [dados, de, ate, cliente, status])
 
   const boas = f.pecas.filter((p) => p.status === 'Boa').length
@@ -63,6 +64,15 @@ export default function Indicadores() {
     const b = ps.filter((p) => p.status === 'Boa').length, r = ps.filter((p) => p.status === 'Ruim').length
     return [m, b + r ? Math.round((b / (b + r)) * 100) : 0]
   }).filter(([m]) => f.pecas.some((p) => p.modelo === m && (p.status === 'Boa' || p.status === 'Ruim')))
+
+  // Atendimentos (tickets do Suporte)
+  const tPrimeiro = media(f.atds.map((a) => horasEntre(a.criado_em, a.primeira_resposta_em)).filter((x) => x != null))
+  const atdComPedido = f.atds.filter((a) => dados.pedidos.some((p) => p.atendimento_id === a.id))
+  const atdResolvidosSemPedido = f.atds.filter((a) => a.status === 'Resolvido' && !atdComPedido.includes(a))
+  const atdFechados = atdResolvidosSemPedido.length + atdComPedido.length
+  const taxaSemPedido = atdFechados ? (atdResolvidosSemPedido.length / atdFechados) * 100 : null
+  const porCategoria = contar(f.atds, (a) => a.categoria)
+  const porCanal = contar(f.atds, (a) => a.canal)
 
   const sufixo = `${de}_a_${ate}`
   const exportar = {
@@ -97,6 +107,12 @@ export default function Indicadores() {
       ...porModelo.map(([k, v]) => ({ Indicador: `Peças · modelo · ${k}`, Valor: v })),
       ...porDefeito.map(([k, v]) => ({ Indicador: `Defeito · ${k}`, Valor: v })),
     ]),
+    atendimentos: () => baixarCsv(`atendimentos_${sufixo}.csv`, f.atds.map((a) => ({
+      Atendimento: a.numero, Cliente: a.cliente, Contato: a.contato_nome || '', Telefone: a.contato_telefone || '', Canal: a.canal, Categoria: a.categoria,
+      Prioridade: a.prioridade, Assunto: a.assunto, Status: a.status, Aberto_em: fmtDataHora(a.criado_em), Aberto_por: a.criado_por_nome || '',
+      Primeiro_atendimento: fmtDataHora(a.primeira_resposta_em), Encerrado_em: fmtDataHora(a.encerrado_em), Solucao: a.solucao || '',
+      Pedidos: dados.pedidos.filter((p) => p.atendimento_id === a.id).map((p) => p.numero).join(' / '),
+    }))),
     sc: () => baixarCsv(`sem_conhecimento_${sufixo}.csv`, f.sc.map((s) => ({
       ID: s.serial, Modelo: s.modelo, Status: s.status, Bipado_em: fmtDataHora(s.bipado_em), Bipado_por: s.bipado_por_nome,
       Cliente: s.cliente || '', Destino: s.destino || '', Resolvido_em: fmtDataHora(s.resolvido_em),
@@ -123,6 +139,7 @@ export default function Indicadores() {
           <button className="btn peq" onClick={exportar.analises}>⬇ Análises</button>
           <button className="btn peq" onClick={exportar.indicadores}>⬇ Indicadores</button>
           <button className="btn peq" onClick={exportar.sc}>⬇ Sem conhecimento</button>
+          <button className="btn peq" onClick={exportar.atendimentos}>⬇ Atendimentos</button>
         </div>
       </div>
 
@@ -138,6 +155,18 @@ export default function Indicadores() {
         <div className="card"><h2 style={{ marginBottom: 12 }}>Peças por modelo</h2><Barras itens={porModelo} /></div>
         <div className="card"><h2 style={{ marginBottom: 12 }}>Peças ruins por defeito</h2><Barras itens={porDefeito} /></div>
         <div className="card"><h2 style={{ marginBottom: 12 }}>Reaproveitamento por modelo</h2><Barras itens={reaprovModelo} sufixo="%" /></div>
+      </div>
+
+      <h2 style={{ margin: '22px 0 10px' }}>Atendimentos do Suporte</h2>
+      <div className="grid g4" style={{ marginBottom: 16 }}>
+        <div className="kpi destaque"><div className="rot">Atendimentos no período</div><div className="val">{f.atds.length}</div><div className="det">{f.atds.filter((a) => ['Aberto', 'Em atendimento', 'Aguardando cliente'].includes(a.status)).length} ainda em aberto</div></div>
+        <div className="kpi"><div className="rot">Tempo até o 1º atendimento</div><div className="val">{fmtTempo(tPrimeiro)}</div><div className="det">média, da abertura do ticket</div></div>
+        <div className="kpi"><div className="rot">Resolvidos sem pedido</div><div className="val">{taxaSemPedido == null ? '—' : `${taxaSemPedido.toFixed(0)}%`}</div><div className="det">{atdResolvidosSemPedido.length} no atendimento × {atdComPedido.length} viraram pedido</div></div>
+        <div className="kpi"><div className="rot">Viraram pedido</div><div className="val">{atdComPedido.length}</div><div className="det">DEV/AST abertos a partir de ticket</div></div>
+      </div>
+      <div className="grid g2">
+        <div className="card"><h2 style={{ marginBottom: 12 }}>Atendimentos por categoria</h2><Barras itens={porCategoria} /></div>
+        <div className="card"><h2 style={{ marginBottom: 12 }}>Atendimentos por canal</h2><Barras itens={porCanal} /></div>
       </div>
     </>
   )

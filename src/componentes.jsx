@@ -11,6 +11,7 @@ const COR_STATUS = {
   'Em análise': 'b-navy', 'Análise concluída': 'b-info', 'Aguardando destinação': 'b-warn', Finalizado: 'b-ok',
   Esperada: 'b-neutro', Recebida: 'b-info', Boa: 'b-ok', Ruim: 'b-bad',
   Aberto: 'b-bad', Resolvido: 'b-ok', Dentro: 'b-ok', Fora: 'b-bad', 'Sem data de saída': 'b-neutro',
+  'Em atendimento': 'b-navy', 'Aguardando cliente': 'b-warn', 'Virou pedido': 'b-info', Cancelado: 'b-neutro',
   Montando: 'b-neutro', Enviado: 'b-warn', Retornado: 'b-ok', Consertada: 'b-ok', 'Sem conserto/descarte': 'b-bad',
 }
 export const Badge = ({ s, children }) => <span className={'badge ' + (COR_STATUS[s] || 'b-neutro')}>{children || s || '—'}</span>
@@ -262,6 +263,7 @@ export function DetalhePedido({ pedido, onClose }) {
         <span className="chip">Aberto em {fmtDataHora(atual.criado_em)} por {atual.criado_por_nome}</span>
         <span className="chip">Recebido: <b>{atual.qtd_recebida}/{textoEsperada(atual)}</b></span>
         {atual.lote_sc_id && <span className="badge b-info">Origem: recebimento sem pedido {dados.lotesSc.find((l) => l.id === atual.lote_sc_id)?.numero || ''}{atual.processo_externo ? ` · processo ${atual.processo_externo}` : ''}</span>}
+        {atual.atendimento_id && <span className="badge b-info">Origem: atendimento {dados.atendimentos?.find((a) => a.id === atual.atendimento_id)?.numero || atual.chamado || ''}</span>}
         {atual.ids_na_chegada && <span className={'badge ' + (aguardandoIds(atual) ? 'b-warn' : 'b-neutro')}>{aguardandoIds(atual) ? 'IDs serão identificados na chegada' : 'IDs identificados na chegada'}</span>}
         {totaisPorModelo(pecas).map(([m, n]) => <span key={m} className="chip">{m}<b>{n}</b></span>)}
       </div>
