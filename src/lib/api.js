@@ -207,6 +207,14 @@ export async function biparPeca(user, serialBruto, pedidoFocoId, loteFocoId) {
   // Laboratório bipando: mostra que já retirou os equipamentos avisados no recebimento.
   if (user.perfil === 'recebimento') await registrarEntradaNoRecebimento(user, r, 1)
   else if (r.tipo === 'ok' && r.pedido?.id) await retirarChegadasDoPedido(user, r.pedido.id, 'Bipagem no laboratório')
+  // Laboratório bipando uma peça que o Recebimento já deu entrada: não é repetição, é a conferência
+  // da retirada. Abre o pedido para seguir para a análise (e baixa o aviso de retirada).
+  if (r.tipo === 'repetida' && user.perfil !== 'recebimento' && r.peca?.pedido_id && r.peca.status === 'Recebida' &&
+      r.peca.recebido_por_nome === 'Recebimento') {
+    r.tipo = 'conferida'
+    await retirarChegadasDoPedido(user, r.pedido.id, 'Conferida na bipagem do laboratório')
+    await auditar(user, `Conferiu ${r.serial} no pedido ${r.pedido.numero} (entrada feita pelo Recebimento)`, 'peca', r.peca.id)
+  }
   const pend = await pendenciaDoSerial(r.serial)
   if (pend) {
     r.pendencia = pend

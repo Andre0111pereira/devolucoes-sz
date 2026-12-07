@@ -174,7 +174,7 @@ export default function Bipagem({ irPara }) {
   // Foco atual também numa referência, para as leituras em fila usarem o pedido/recebimento certo.
   focoRef.current = { pedido: focoId, lote: focoLote ? focoLoteId : null }
   const focar = (r) => {
-    if (r.tipo === 'ok') { setFocoId(r.pedido.id); setFocoLoteId(null); focoRef.current = { pedido: r.pedido.id, lote: null } }
+    if (r.tipo === 'ok' || r.tipo === 'conferida') { setFocoId(r.pedido.id); setFocoLoteId(null); focoRef.current = { pedido: r.pedido.id, lote: null } }
     if (r.tipo === 'lote_ok') { setFocoLoteId(r.lote.id); setFocoId(null); focoRef.current = { pedido: null, lote: r.lote.id } }
   }
 
@@ -201,7 +201,7 @@ export default function Bipagem({ irPara }) {
         const r = await biparPeca(user, item.serial, focoRef.current.pedido, focoRef.current.lote)
         if (r && item.lido) r.lido = item.lido
         setRes(r)
-        bipe(r.tipo === 'ok' || r.tipo === 'lote_ok' || r.tipo === 'escolher_pedido')
+        bipe(r.tipo === 'ok' || r.tipo === 'conferida' || r.tipo === 'lote_ok' || r.tipo === 'escolher_pedido')
         focar(r)
         registrarLog(r)
       } catch (er) { const r = { tipo: 'erro', serial: item.serial, msg: er.message }; setRes(r); registrarLog(r); bipe(false) }
@@ -308,6 +308,16 @@ export default function Bipagem({ irPara }) {
               <Historico itens={res.historico} />
             </div>
           )}
+          {res?.tipo === 'conferida' && (
+            <div className="resultado ok">
+              <h3>✓ <span className="mono">{res.serial}</span> conferida · pronta para análise</h3>
+              <div className="muted">Modelo {res.peca.modelo} · pedido {res.pedido.numero} · {res.pedido.cliente}</div>
+              <div style={{ marginTop: 4 }}>A entrada já foi feita pelo Recebimento em {fmtDataHora(res.peca.recebido_em)}.</div>
+              {res.peca.problema_reportado && <div style={{ marginTop: 4 }}><b>Cliente reportou:</b> {res.peca.problema_reportado}</div>}
+              <div style={{ marginTop: 10 }}><button className="btn primario" onClick={() => { guardar.set('sz_analise_pedido', res.pedido.id); irPara('analise') }}>Ir para a análise →</button></div>
+              <Historico itens={res.historico} />
+            </div>
+          )}
           {res?.tipo === 'repetida' && (
             <div className="resultado repetida">
               <h3>⚠ <span className="mono">{res.serial}</span> já foi bipada</h3>
@@ -357,7 +367,7 @@ export default function Bipagem({ irPara }) {
           {!log.length ? <div className="vazio">Nenhuma peça bipada ainda.</div> : (
             <table><tbody>{log.map((l, i) => (
               <tr key={i}><td>{l.em.toLocaleTimeString('pt-BR')}</td><td className="mono">{l.serial}</td><td>{l.pedido || '—'}{l.pend && <> <span className="badge b-ok" title={'Pendência de assistência ' + l.pend}>Assist. {l.pend}</span></>}</td>
-                <td>{l.tipo === 'ok' ? <Badge s="Boa">Recebida</Badge> : l.tipo === 'repetida' ? <Badge s="Enviado">Repetida</Badge> : l.tipo === 'escolher_pedido' ? <Badge s="Enviado">Escolher pedido</Badge> : l.tipo === 'lote_ok' ? <Badge s="Recebida">Sem pedido (lote)</Badge> : l.tipo === 'erro' ? <Badge s="Ruim">Não gravada</Badge> : <Badge s="Ruim">Sem conhecimento</Badge>}</td></tr>
+                <td>{l.tipo === 'ok' ? <Badge s="Boa">Recebida</Badge> : l.tipo === 'conferida' ? <Badge s="Boa">Conferida</Badge> :l.tipo === 'repetida' ? <Badge s="Enviado">Repetida</Badge> : l.tipo === 'escolher_pedido' ? <Badge s="Enviado">Escolher pedido</Badge> : l.tipo === 'lote_ok' ? <Badge s="Recebida">Sem pedido (lote)</Badge> : l.tipo === 'erro' ? <Badge s="Ruim">Não gravada</Badge> : <Badge s="Ruim">Sem conhecimento</Badge>}</td></tr>
             ))}</tbody></table>
           )}
         </div>
