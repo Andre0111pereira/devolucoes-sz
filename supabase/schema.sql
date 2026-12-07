@@ -533,3 +533,11 @@ alter table public.chegadas add column if not exists via text not null default '
 drop policy if exists "pedidos insert retorno assistencia" on public.pedidos;
 create policy "pedidos insert retorno assistencia" on public.pedidos for insert to authenticated
   with check (meu_perfil() in ('laboratorio','recebimento') and origem = 'Retorno de assistência');
+
+-- =====================================================================
+-- Start da análise: o Laboratório marca quando começou a verificar o pedido
+-- (o pedido passa a "Em análise" e o Suporte/Gestão veem quem e desde quando).
+-- Rode uma vez no SQL Editor do Supabase (também está no fim do schema.sql).
+-- =====================================================================
+alter table public.pedidos add column if not exists analise_iniciada_em timestamptz;
+alter table public.pedidos add column if not exists analise_iniciada_por_nome text;

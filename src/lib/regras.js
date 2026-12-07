@@ -118,10 +118,21 @@ export function calcularStatus(pedido, pecas) {
   const analisadas = pecas.filter((p) => p.status === 'Boa' || p.status === 'Ruim').length
   if (analisadas > 0) return 'Em análise'
   if (recebidas === 0) return 'Pendente de chegada'
+  if (pedido.analise_iniciada_em) return 'Em análise' // o laboratório deu o start na análise
   // Pedido com IDs identificados na chegada: só fica "Recebido" quando o laboratório conclui o recebimento.
   if (pedido.ids_na_chegada && !pedido.recebimento_fechado) return 'Recebido parcial'
   if (recebidas < total) return 'Recebido parcial'
   return 'Recebido'
+}
+
+// Onde o pedido está dentro do Laboratório (para o quadro "Com o Laboratório"):
+//  'recebimento' = chegou e aguarda o Laboratório retirar; 'fila' = com o Laboratório, análise não iniciada;
+//  'analise' = análise iniciada. Fora do Laboratório: null.
+export function etapaLab(pedido, chegadas = []) {
+  if (analiseFechada(pedido)) return null
+  if (pedido.status === 'Em análise') return 'analise'
+  if (!['Recebido', 'Recebido parcial'].includes(pedido.status) || !pedido.qtd_recebida) return null
+  return chegadas.some((c) => c.pedido_id === pedido.id && c.status === 'Aguardando retirada') ? 'recebimento' : 'fila'
 }
 
 export function diasEntre(a, b = new Date()) {

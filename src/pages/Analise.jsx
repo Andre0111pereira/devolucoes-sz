@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { useApp } from '../contexto.jsx'
 import { Badge, Foto, Fotos, ListaAnexos, Modal, Reportado, abrirLaudo, mostrarLaudo } from '../componentes.jsx'
-import { completarComunicacao, comunicacoes, concluirAnalise, concluirRecebimento, desfazerAnalise, marcarBoas, registrarRuim, salvarDadosAnalise } from '../lib/api.js'
-import { ETAPA, aguardandoIds, analiseFechada, diasParado, fmtData, fotosDe, parseIds, textoEsperada, totaisPorModelo } from '../lib/regras.js'
+import { completarComunicacao, comunicacoes, concluirAnalise, concluirRecebimento, desfazerAnalise, iniciarAnalise, marcarBoas, registrarRuim, salvarDadosAnalise } from '../lib/api.js'
+import { ETAPA, aguardandoIds, analiseFechada, diasParado, fmtData, fmtDataHora, fotosDe, parseIds, textoEsperada, totaisPorModelo } from '../lib/regras.js'
 import { avisar, confirmar, guardar } from '../lib/dialogos.js'
+import QuadroLab from './QuadroLab.jsx'
 
 // Data/hora no formato do campo do navegador (AAAA-MM-DDTHH:mm), no fuso local.
 const paraCampo = (iso) => {
@@ -200,7 +201,16 @@ export default function Analise() {
     setOcupado(false)
   }
 
+  const naoIniciada = sel && !sel.analise_iniciada_em && sel.status !== 'Em análise'
+  const iniciar = async () => {
+    setOcupado(true)
+    try { await iniciarAnalise(user, sel.id); recarregar() } catch (e) { avisar(e.message) }
+    setOcupado(false)
+  }
+
   return (
+    <>
+    <QuadroLab compacto onAbrir={(p) => emAnalise.some((x) => x.id === p.id) && escolher(p.id)} />
     <div className="grid" style={{ gridTemplateColumns: 'minmax(240px, 1fr) minmax(0, 3fr)', alignItems: 'start' }}>
       <div className="card" style={{ padding: 12 }}>
         <h2 style={{ padding: '4px 6px 8px' }}>Pedidos para análise</h2>
@@ -211,6 +221,9 @@ export default function Analise() {
             <div style={{ display: 'flex', justifyContent: 'space-between' }}><b className="mono">{p.numero}</b><Badge s={p.status} /></div>
             <div style={{ fontSize: 13.5 }}>{p.cliente}</div>
             <div className="muted" style={{ fontSize: 12.5 }}>{p.qtd_recebida}/{textoEsperada(p)} recebidas · {diasParado(p)}d parado</div>
+            <div style={{ fontSize: 12.5, marginTop: 2 }}>{p.status === 'Em análise'
+              ? <span style={{ color: 'var(--ok, #1a7f45)' }}>🔬 em análise{p.analise_iniciada_em ? ` desde ${fmtDataHora(p.analise_iniciada_em)}` : ''}</span>
+              : <span className="muted">⏳ na fila · análise não iniciada</span>}</div>
           </div>
         ))}
         {concluidos.length > 0 && <>
@@ -236,6 +249,14 @@ export default function Analise() {
               <h2><span className="mono">{sel.numero}</span> <small>· {sel.cliente} · aberto em {fmtData(sel.criado_em)} · recebido em {fmtData(sel.recebido_em)}</small></h2>
               <div className="dir"><button className="btn ok" disabled={ocupado} onClick={concluir}>{ocupado ? 'Gerando laudo…' : '✓ Concluir análise e gerar laudo'}</button></div>
             </div>
+            {naoIniciada ? (
+              <div className="alerta warn" style={{ marginBottom: 10 }}>
+                <div><b>Análise ainda não iniciada.</b> Clique em Iniciar análise quando começar a verificar este pedido: o Suporte e a Gestão passam a ver que ele está em análise.</div>
+                <div className="acoes"><button className="btn primario" disabled={ocupado} onClick={iniciar}>▶ Iniciar análise</button></div>
+              </div>
+            ) : sel.analise_iniciada_em && (
+              <div className="muted" style={{ marginBottom: 8, fontSize: 13 }}>🔬 Análise iniciada em {fmtDataHora(sel.analise_iniciada_em)}{sel.analise_iniciada_por_nome ? ` por ${sel.analise_iniciada_por_nome}` : ''}</div>
+            )}
             {sel.problema_reportado && <div className="alerta info" style={{ marginBottom: 10 }}><div><b>Problema reportado pelo cliente:</b> {sel.problema_reportado}</div></div>}
             <ListaAnexos pedido={sel} />
             <div className="chips">
@@ -316,5 +337,6 @@ export default function Analise() {
       )}
       {ruim && <FormRuim peca={ruim} onClose={() => setRuim(null)} />}
     </div>
+    </>
   )
 }

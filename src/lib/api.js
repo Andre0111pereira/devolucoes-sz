@@ -147,7 +147,7 @@ export async function recalcularPedido(pedidoId) {
     recebido_total_em: pedido.ids_na_chegada
       ? (pedido.recebimento_fechado ? pedido.recebido_total_em || agora() : null)
       : recebidas.length === pecas.length && pecas.length ? max(recebidas, 'recebido_em') : null,
-    analise_inicio_em: min(analisadas, 'analisado_em'),
+    analise_inicio_em: [pedido.analise_iniciada_em, min(analisadas, 'analisado_em')].filter(Boolean).sort()[0] || null,
   }
   return db.update('pedidos', pedidoId, patch)
 }
@@ -625,8 +625,29 @@ export async function confirmarDecisaoSc(user, reg) {
 }
 
 // ---------------- Análise ----------------
-export async function marcarBoas(user, pedidoId, pecaIds) {
+// "Start" da análise: o pedido passa a "Em análise" (com quem e desde quando), mesmo antes da primeira peça analisada.
+export async function iniciarAnalise(user, pedidoId) {
+  const [pedido] = await db.list('pedidos', { id: pedidoId })
+  if (!pedido || analiseFechada(pedido)) throw new Error('Este pedido não está mais em análise.')
+  if (pedido.analise_iniciada_em) return pedido
   await retirarChegadasDoPedido(user, pedidoId, 'Análise iniciada')
+  await db.update('pedidos', pedidoId, { analise_iniciada_em: agora(), analise_iniciada_por_nome: user.nome })
+  const atualizado = await recalcularPedido(pedidoId)
+  await auditar(user, `Iniciou a análise de ${pedido.numero}`, 'pedido', pedidoId)
+  return atualizado
+}
+
+// Ao analisar a primeira peça sem ter clicado em Iniciar análise, o start é registrado sozinho.
+async function garantirInicioAnalise(user, pedidoId) {
+  await retirarChegadasDoPedido(user, pedidoId, 'Análise iniciada')
+  try {
+    const [pedido] = await db.list('pedidos', { id: pedidoId })
+    if (pedido && !pedido.analise_iniciada_em) await db.update('pedidos', pedidoId, { analise_iniciada_em: agora(), analise_iniciada_por_nome: user.nome })
+  } catch (e) { console.warn('Falha ao registrar o início da análise', e) }
+}
+
+export async function marcarBoas(user, pedidoId, pecaIds) {
+  await garantirInicioAnalise(user, pedidoId)
   await db.updateMany('pecas', pecaIds, {
     status: 'Boa', problema: null, foto_path: null, fotos: [],
     analisado_em: agora(), analisado_por_nome: user.nome,
@@ -648,7 +669,7 @@ export async function salvarDadosAnalise(user, peca, campos) {
 // Peça com defeito: diagnóstico, várias fotos, observação técnica e última comunicação.
 // O destino físico (estoque, cliente, descarte…) é dado depois, na destinação final.
 export async function registrarRuim(user, peca, { problema, defeitos = [], testes = [], causa, garantia_cobertura, garantia_motivo, fotosManter = [], fotosNovas = [], parecer, ultima_comunicacao }) {
-  if (peca.pedido_id) await retirarChegadasDoPedido(user, peca.pedido_id, 'Análise iniciada')
+  if (peca.pedido_id) await garantirInicioAnalise(user, peca.pedido_id)
   const fotos = [...fotosManter]
   let i = 0
   for (const f of fotosNovas) {
