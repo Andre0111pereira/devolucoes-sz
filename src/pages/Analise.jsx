@@ -259,7 +259,7 @@ export default function Analise() {
             )}
             {sel.problema_reportado && <div className="alerta info" style={{ marginBottom: 10 }}><div><b>Problema reportado pelo cliente:</b> {sel.problema_reportado}</div></div>}
             <ListaAnexos pedido={sel} />
-            <OrigemAtendimento pedido={sel} aberto={false} />
+            {sel.atendimento_id && <div style={{ marginBottom: 10 }}><OrigemAtendimento pedido={sel} /></div>}
             <div className="chips">
               <span className="chip">A analisar<b>{aAnalisar.length}</b></span>
               <span className="chip">Boas<b>{pecas.filter((p) => p.status === 'Boa').length}</b></span>
