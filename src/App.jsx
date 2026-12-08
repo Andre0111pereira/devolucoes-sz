@@ -59,7 +59,7 @@ const ABAS = [
   { id: 'analise', icone: '🔬', grupo: 'Laboratório', dica: 'analise as peças recebidas e gere o laudo', nome: 'Análise e baixa', perfis: ['laboratorio', 'gestao'], C: Analise },
   { id: 'destinacao', icone: '🏁', grupo: 'Laboratório', dica: 'dê o destino final às peças depois da decisão do Suporte', nome: 'Destinação final', perfis: ['laboratorio', 'gestao'], C: Destinacao },
   { id: 'pedidos', icone: '📄', grupo: 'Laboratório', dica: 'consulte pedidos e laudos', nome: 'Pedidos e laudos', perfis: ['laboratorio'], C: PedidosLab },
-  { id: 'suntech', icone: '🛠', grupo: 'Laboratório', dica: 'lotes enviados para conserto na Suntech', nome: 'Suntech', perfis: ['laboratorio', 'gestao'], C: Suntech },
+  { id: 'suntech', icone: '🛠', grupo: 'Laboratório', dica: 'lotes enviados para conserto na Suntech', nome: 'Suntech', perfis: [], C: Suntech /* fora do menu a pedido; a tela continua no código */ },
   { id: 'tv', icone: '📺', grupo: 'Gestão', dica: 'painel para a TV', nome: 'Painel TV', perfis: ['suporte', 'laboratorio', 'gestao'], C: PainelTV },
   { id: 'indicadores', icone: '📊', grupo: 'Gestão', dica: 'números do período e exportação', nome: 'Indicadores', perfis: ['gestao'], C: Indicadores },
   { id: 'config', icone: '⚙️', grupo: 'Gestão', dica: 'parâmetros, listas, clientes e auditoria', nome: 'Configurações e auditoria', perfis: ['gestao'], C: Configuracoes },
