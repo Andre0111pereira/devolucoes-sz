@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { useApp } from '../contexto.jsx'
 import { Anexo, Badge, Modal } from '../componentes.jsx'
-import { desfazerBaixaPendencia, encerrarPendenciasSemRetorno, listarPendencias } from '../lib/api.js'
-import { SEM_RETORNO, baixarCsv, diasEntre, fmtData, fmtDataHora, semRetorno } from '../lib/regras.js'
+import { desfazerBaixaPendencia, encerrarPendenciasSemRetorno, listarPendencias, registrarCobranca } from '../lib/api.js'
+import { COBRANCA_CANAIS, COBRANCA_SITUACOES, SEM_RETORNO, baixarCsv, diasEntre, fmtData, fmtDataHora, emCobranca, semRetorno } from '../lib/regras.js'
 import { confirmar } from '../lib/dialogos.js'
 import { EscolherAnexos } from '../atendimento.jsx'
 
@@ -83,6 +83,64 @@ function EncerrarSemRetorno({ pendencias, onClose, onFeito }) {
   )
 }
 
+// O Suporte registra que cobrou o cliente: a pendência continua aberta e ganha o histórico do contato.
+function RegistrarCobranca({ pendencias, onClose, onFeito }) {
+  const { user } = useApp()
+  const [canal, setCanal] = useState('WhatsApp')
+  const [situacao, setSituacao] = useState('')
+  const [obs, setObs] = useState('')
+  const [arquivos, setArquivos] = useState([])
+  const [erro, setErro] = useState('')
+  const [salvando, setSalvando] = useState(false)
+  const clientes = [...new Set(pendencias.map((p) => p.cliente || '—'))]
+  const salvar = async () => {
+    setErro(''); setSalvando(true)
+    try { await registrarCobranca(user, pendencias, { canal, situacao, obs, arquivos }); onFeito({ situacao, qtd: pendencias.length, seriais: pendencias.map((p) => p.serial) }) }
+    catch (e) { setErro(e.message); setSalvando(false) }
+  }
+  const historico = pendencias.length === 1 ? pendencias[0].cobrancas || [] : []
+  return (
+    <Modal titulo={`Registrar cobrança · ${pendencias.length} ID(s)`} onClose={onClose} largura={640}>
+      <div className="alerta info" style={{ display: 'block', marginBottom: 10 }}>
+        <div><b>{pendencias.length} ID(s)</b>{clientes.length > 1 ? ` · ${clientes.length} clientes` : ` · ${clientes[0]}`}. A pendência continua aberta, agora como <b>Em cobrança</b>.</div>
+        <div className="mono" style={{ fontSize: 12.5, maxHeight: 90, overflowY: 'auto', marginTop: 4 }}>{pendencias.map((p) => p.serial).join(', ')}</div>
+      </div>
+      {historico.length > 0 && <div style={{ marginBottom: 10 }}><div className="muted" style={{ fontSize: 13, marginBottom: 4 }}>Contatos anteriores</div><HistoricoCobranca p={pendencias[0]} /></div>}
+      <div className="grid">
+        <div className="campo"><span>Como foi o contato</span>
+          <div className="seg">{COBRANCA_CANAIS.map((c) => <button key={c} type="button" className={canal === c ? 'on' : ''} onClick={() => setCanal(c)}>{c}</button>)}</div>
+        </div>
+        <div className="campo"><span>Situação</span>
+          <div className="seg">{COBRANCA_SITUACOES.map((s) => <button key={s} type="button" className={situacao === s ? 'on' : ''} onClick={() => setSituacao(s)}>{s}</button>)}</div>
+        </div>
+        <label className="campo">Anotação (com quem falou, o que foi dito, próximo passo)
+          <textarea style={{ minHeight: 70 }} value={obs} onChange={(e) => setObs(e.target.value)} placeholder="Ex.: mandei mensagem para o João (logística) cobrando os 5 IDs, sem resposta até agora." />
+        </label>
+        <div>
+          <EscolherAnexos arquivos={arquivos} onChange={setArquivos} />
+          <div className="muted" style={{ fontSize: 12.5, marginTop: 4 }}>Opcional: anexe o print da mensagem ou do e-mail.</div>
+        </div>
+        {erro && <div className="alerta bad">{erro}</div>}
+        <div><button className="btn primario" disabled={salvando || !situacao} onClick={salvar}>{salvando ? 'Salvando…' : `Registrar cobrança (${pendencias.length})`}</button></div>
+      </div>
+    </Modal>
+  )
+}
+
+function HistoricoCobranca({ p }) {
+  return (
+    <div style={{ fontSize: 12.5, maxWidth: 420 }}>
+      {[...(p.cobrancas || [])].reverse().map((c, i) => (
+        <div key={i} style={{ borderLeft: '3px solid #e5e8ef', paddingLeft: 8, marginBottom: 6 }}>
+          <div><b>{c.situacao}</b> <span className="muted">· {fmtDataHora(c.em)}{c.canal && ` · ${c.canal}`}{c.por_nome && ` · ${c.por_nome}`}</span></div>
+          {c.obs && <div style={{ whiteSpace: 'pre-wrap' }}>{c.obs}</div>}
+          {(c.anexos || []).length > 0 && <div className="chips" style={{ marginTop: 2 }}>{c.anexos.map((a) => <Anexo key={a.path} anexo={a} />)}</div>}
+        </div>
+      ))}
+    </div>
+  )
+}
+
 function DetalheSemRetorno({ p }) {
   return (
     <div style={{ marginTop: 4, fontSize: 12.5, maxWidth: 380 }}>
@@ -109,6 +167,9 @@ export default function Pendencias() {
   const [resColagem, setResColagem] = useState(null)
   const [soMarcados, setSoMarcados] = useState(false)
   const [feito, setFeito] = useState(null)
+  const [cobrando, setCobrando] = useState(null)
+  const [cobrado, setCobrado] = useState(null)
+  const [abertos, setAbertos] = useState(() => new Set())
 
   const carregar = async () => {
     const r = await listarPendencias()
@@ -123,7 +184,7 @@ export default function Pendencias() {
     const b = busca.trim().toLowerCase()
     return (lista || [])
       .filter((p) => !soMarcados || sel.has(p.id))
-      .filter((p) => soMarcados || !filtroStatus || statusDe(p) === filtroStatus)
+      .filter((p) => soMarcados || !filtroStatus || (filtroStatus === 'Em cobrança' ? emCobranca(p) : filtroStatus === 'Sem contato' ? statusDe(p) === 'Pendente' && !emCobranca(p) : statusDe(p) === filtroStatus))
       .filter((p) => !cliente || p.cliente === cliente)
       .filter((p) => !b || `${p.serial} ${p.pedido_as} ${p.cliente} ${p.comercial}`.toLowerCase().includes(b))
       .sort((a, b2) => String(a.cliente).localeCompare(String(b2.cliente)) || String(a.data_pedido).localeCompare(String(b2.data_pedido)))
@@ -164,6 +225,9 @@ export default function Pendencias() {
     'Bipada em': p.devolvido_ref || '', 'Bipada por': p.devolvido_por_nome || '',
     'Motivo sem retorno': semRetorno(p) ? p.retorno : '', 'Alinhamento': p.retorno_obs || '', 'Encerrada em': p.retorno_em ? fmtDataHora(p.retorno_em) : '',
     'Encerrada por': p.retorno_por_nome || '', 'Comprovantes': (p.retorno_anexos || []).map((a) => a.nome).join(' / '),
+    'Cobrança: situação': emCobranca(p) ? p.cobranca_status || '' : '', 'Última cobrança': p.cobranca_em ? fmtDataHora(p.cobranca_em) : '',
+    'Nº de cobranças': (p.cobrancas || []).length || '',
+    'Histórico de cobranças': (p.cobrancas || []).map((c) => `${fmtDataHora(c.em)} ${c.canal || ''} ${c.por_nome || ''}: ${c.situacao}${c.obs ? ' (' + c.obs + ')' : ''}`).join(' | '),
   })
   const hoje = new Date().toISOString().slice(0, 10)
 
@@ -176,7 +240,7 @@ export default function Pendencias() {
       )}
 
       <div className="grid g5" style={{ marginBottom: 16 }}>
-        <div className="kpi destaque clicavel" onClick={() => setFiltroStatus('Pendente')}><div className="rot">Pendentes de retorno</div><div className="val">{faltando.length}</div><div className="det">{mais90} com pedido há mais de 90 dias</div></div>
+        <div className="kpi destaque clicavel" onClick={() => setFiltroStatus('Pendente')}><div className="rot">Pendentes de retorno</div><div className="val">{faltando.length}</div><div className="det">{mais90} com pedido há mais de 90 dias · {faltando.filter(emCobranca).length} em cobrança</div></div>
         <div className="kpi clicavel" onClick={() => setFiltroStatus('Recebido')}><div className="rot">Recebidos via bipagem</div><div className="val">{devolvidas.length}</div><div className="det">baixa automática ao bipar</div></div>
         <div className="kpi clicavel" onClick={() => setFiltroStatus('Sem retorno')}><div className="rot">Encerradas sem retorno</div><div className="val">{encerradas.length}</div><div className="det">{encerradas.filter((p) => p.retorno === SEM_RETORNO[0]).length} cancelamento · {encerradas.filter((p) => p.retorno === SEM_RETORNO[1]).length} pago(s)</div></div>
         <div className="kpi clicavel" onClick={() => setFiltroStatus('')}><div className="rot">Total da lista</div><div className="val">{lista.length}</div><div className="det">{new Set(lista.map((p) => p.pedido_as)).size} pedido(s) AS · {clientes.length} cliente(s)</div></div>
@@ -194,7 +258,7 @@ export default function Pendencias() {
         <div className="form-linha">
           <label className="campo">Buscar<input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="ID, pedido, cliente ou comercial" /></label>
           <label className="campo">Status
-            <select value={filtroStatus} onChange={(e) => setFiltroStatus(e.target.value)}><option value="">Todas</option><option>Pendente</option><option>Recebido</option><option>Sem retorno</option></select>
+            <select value={filtroStatus} onChange={(e) => setFiltroStatus(e.target.value)}><option value="">Todas</option><option>Pendente</option><option value="Em cobrança">Pendente · em cobrança</option><option value="Sem contato">Pendente · sem contato ainda</option><option>Recebido</option><option>Sem retorno</option></select>
           </label>
           <label className="campo">Cliente
             <select value={cliente} onChange={(e) => setCliente(e.target.value)}><option value="">Todos</option>{clientes.map((c) => <option key={c}>{c}</option>)}</select>
@@ -207,18 +271,26 @@ export default function Pendencias() {
             <div className="acoes"><button className="btn peq" onClick={() => setFeito(null)}>OK</button></div>
           </div>
         )}
+        {cobrado && (
+          <div className="alerta ok" style={{ marginTop: 12, display: 'block' }}>
+            <b>✔ Cobrança registrada em {cobrado.qtd} pendência(s): "{cobrado.situacao}".</b>
+            <div className="mono" style={{ fontSize: 12.5, marginTop: 2 }}>{cobrado.seriais.join(', ')}</div>
+            <div className="acoes"><button className="btn peq" onClick={() => setCobrado(null)}>OK</button></div>
+          </div>
+        )}
         {podeEncerrar && faltando.length > 0 && (
           <div className="card" style={{ marginTop: 12, padding: '10px 14px', background: selecionadas.length ? '#fff7ef' : '#fafbfd' }}>
             <div className="chips" style={{ alignItems: 'center' }}>
               <span><b style={{ fontSize: 18 }}>{selecionadas.length}</b> ID(s) marcado(s)</span>
               {porClienteSel.length > 1 && <span className="muted" style={{ fontSize: 13 }}>{porClienteSel.map(([c, n]) => `${c}: ${n}`).join(' · ')}</span>}
               <button className="btn peq" onClick={() => { setColando((c) => !c); setResColagem(null) }}>📋 Colar lista de IDs</button>
+              <button className="btn primario peq" disabled={!selecionadas.length} onClick={() => setCobrando(selecionadas)}>📞 Registrar cobrança ({selecionadas.length})</button>
               <button className="btn laranja peq" disabled={!selecionadas.length} onClick={() => setEncerrando(selecionadas)}>Encerrar sem retorno ({selecionadas.length})</button>
               {selecionadas.length > 0 && <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontSize: 14, cursor: 'pointer' }}>
                 <input type="checkbox" checked={soMarcados} onChange={(e) => setSoMarcados(e.target.checked)} /> Mostrar só os marcados</label>}
               {selecionadas.length > 0 && <button className="btn peq" onClick={() => { setSel(new Set()); setSoMarcados(false); setResColagem(null) }}>Limpar seleção</button>}
             </div>
-            <div className="muted" style={{ fontSize: 13, marginTop: 4 }}>Cancelamento ou já pago pelo cliente? Marque os IDs na lista (ou cole vários de uma vez) e encerre sem retorno.</div>
+            <div className="muted" style={{ fontSize: 13, marginTop: 4 }}>Cobrou o cliente? Marque os IDs (ou cole vários de uma vez) e registre a cobrança: fica o histórico, mesmo se ele não responder. Cancelamento ou já pago? Encerre sem retorno.</div>
             {colando && (
               <div style={{ marginTop: 8 }}>
                 <textarea className="mono" style={{ minHeight: 90, width: '100%' }} value={textoIds} onChange={(e) => setTextoIds(e.target.value)}
@@ -258,8 +330,15 @@ export default function Pendencias() {
                   <td>{p.devolvido_em
                     ? <><Badge s="Boa">Recebido</Badge> <span className="muted" style={{ fontSize: 12 }}>{fmtDataHora(p.devolvido_em)}{p.devolvido_ref && ` · ${p.devolvido_ref}`}</span></>
                     : semRetorno(p) ? <><Badge s="Cancelado">{p.retorno}</Badge><DetalheSemRetorno p={p} /></>
+                    : emCobranca(p) ? <>
+                      <Badge s="Aguardando cliente">Em cobrança</Badge>
+                      <div style={{ fontSize: 12.5, marginTop: 2 }}>{p.cobranca_status} <span className="muted">· {fmtData(p.cobranca_em)}</span>
+                        {' '}<a href="#" onClick={(e) => { e.preventDefault(); setAbertos((s) => { const n = new Set(s); n.has(p.id) ? n.delete(p.id) : n.add(p.id); return n }) }}>
+                          {abertos.has(p.id) ? 'ocultar' : `${p.cobrancas.length} contato(s)`}</a></div>
+                      {abertos.has(p.id) && <div style={{ marginTop: 4 }}><HistoricoCobranca p={p} /></div>}
+                    </>
                     : <Badge s="Ruim">Pendente</Badge>}</td>
-                  {podeEncerrar && <td>{statusDe(p) === 'Pendente' && <button className="btn peq" onClick={() => setEncerrando([p])}>Sem retorno…</button>}
+                  {podeEncerrar && <td style={{ whiteSpace: 'nowrap' }}>{statusDe(p) === 'Pendente' && <><button className="btn peq" onClick={() => setCobrando([p])}>Cobrança…</button> <button className="btn peq" onClick={() => setEncerrando([p])}>Sem retorno…</button></>}
                     {semRetorno(p) && <button className="btn peq" title="Volta para Pendente" onClick={async () => {
                       if (await confirmar(`Reabrir a pendência de ${p.serial}? Ela volta para Pendente (o registro do alinhamento fica na auditoria).`)) { await desfazerBaixaPendencia(user, p); carregar() }
                     }}>Reabrir</button>}
@@ -273,6 +352,8 @@ export default function Pendencias() {
           {filtrada.length > 1000 && <div className="muted" style={{ marginTop: 8 }}>Mostrando 1.000 de {filtrada.length}. Use a busca ou baixe a lista completa.</div>}
         </div>
       </div>
+      {cobrando && <RegistrarCobranca pendencias={cobrando} onClose={() => setCobrando(null)}
+        onFeito={(r) => { setCobrando(null); setSel(new Set()); setSoMarcados(false); setResColagem(null); setTextoIds(''); setColando(false); setCobrado(r); carregar() }} />}
       {encerrando && <EncerrarSemRetorno pendencias={encerrando} onClose={() => setEncerrando(null)}
         onFeito={(r) => { setEncerrando(null); setSel(new Set()); setSoMarcados(false); setResColagem(null); setTextoIds(''); setColando(false); setFeito(r); carregar() }} />}
     </>

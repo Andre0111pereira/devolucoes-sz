@@ -257,3 +257,7 @@ export const tipoPedidoDaCategoria = (c) => (c === 'Troca/Devolução' ? 'DEV' :
 // O Suporte alinhou com o cliente que o equipamento não vai voltar (com comprovante do alinhamento).
 export const SEM_RETORNO = ['Cancelamento (não vai voltar)', 'Pago pelo cliente']
 export const semRetorno = (p) => SEM_RETORNO.includes(p?.retorno)
+// Cobrança ao cliente das pendências de retorno (histórico de contatos)
+export const COBRANCA_SITUACOES = ['Aguardando resposta', 'Cliente não responde', 'Cliente vai devolver', 'Cliente vai verificar']
+export const COBRANCA_CANAIS = ['WhatsApp', 'E-mail', 'Telefone', 'Outro']
+export const emCobranca = (p) => !p?.devolvido_em && !semRetorno(p) && (p?.cobrancas || []).length > 0

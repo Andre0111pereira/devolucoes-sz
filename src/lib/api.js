@@ -880,6 +880,21 @@ export async function encerrarPendenciasSemRetorno(user, pendencias, { motivo, o
   }
 }
 
+// O Suporte registra que cobrou o cliente (a pendência continua aberta, agora "Em cobrança").
+// Cada contato fica no histórico da pendência. Vale para vários IDs de uma vez.
+export async function registrarCobranca(user, pendencias, { canal, situacao, obs, arquivos = [] }) {
+  if (!pendencias.length) throw new Error('Escolha ao menos um ID.')
+  if (!situacao) throw new Error('Escolha a situação.')
+  const anexos = await enviarArquivos(user, `pendencias/cobranca-${Date.now()}`, arquivos)
+  const t = agora()
+  const contato = { em: t, por_nome: user.nome, canal: canal || null, situacao, obs: obs?.trim() || null, anexos }
+  for (const p of pendencias) {
+    await db.update('pendencias_assist', p.id, { cobrancas: [...(p.cobrancas || []), contato], cobranca_status: situacao, cobranca_em: t })
+  }
+  await auditar(user, `Registrou cobrança ao cliente de ${pendencias.length} pendência(s): ${situacao}`, 'pendencia', pendencias[0].id,
+    { seriais: pendencias.map((p) => p.serial), canal, obs: obs?.trim() || null })
+}
+
 export async function desfazerBaixaPendencia(user, pend) {
   await db.update('pendencias_assist', pend.id, { devolvido_em: null, devolvido_por_nome: null, devolvido_ref: null, retorno: null,
     ...(pend.retorno_em || pend.retorno_obs ? { retorno_obs: null, retorno_anexos: [], retorno_em: null, retorno_por_nome: null } : {}) })
