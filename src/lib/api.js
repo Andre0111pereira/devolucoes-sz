@@ -957,7 +957,10 @@ export async function editarAtendimento(user, atd, campos) {
   }
   if (!Object.keys(patch).length) return atual
   const atualizado = await db.update('atendimentos', atd.id, { ...patch, atualizado_em: agora() })
-  await registrarInteracao(user, atd.id, 'edicao', 'Alterou ' + Object.keys(patch).map((k) => `${k.replace('contato_', '')}${patch[k] ? `: ${patch[k]}` : ' (vazio)'}`).join('; ') + '.')
+  const rot = { contato_nome: 'contato', contato_telefone: 'telefone', contato_email: 'e-mail', canal: 'canal', categoria: 'categoria', prioridade: 'prioridade', assunto: 'assunto', descricao: 'relato' }
+  // Mostra de onde para onde mudou (ex.: categoria Dúvida/uso → Troca/Devolução).
+  await registrarInteracao(user, atd.id, 'edicao', 'Alterou ' + Object.keys(patch).map((k) =>
+    k === 'descricao' ? 'o relato' : `${rot[k]}: ${atual[k] || '(vazio)'} → ${patch[k] || '(vazio)'}`).join('; ') + '.')
   return atualizado
 }
 
@@ -967,8 +970,13 @@ async function ligarPedidoAoAtendimento(user, atendimentoId, pedido) {
     const [atd] = await db.list('atendimentos', { id: atendimentoId })
     if (!atd) return
     const t = agora()
-    await db.update('atendimentos', atd.id, { status: 'Virou pedido', atualizado_em: t, ...(atd.primeira_resposta_em ? {} : { primeira_resposta_em: t }) })
+    // Começou como dúvida (ou outra categoria) e acabou em devolução: a categoria acompanha, e o histórico guarda como começou.
+    const CAT_DEV = 'Troca/Devolução'
+    const viraDevolucao = pedido.tipo === 'DEV' && atd.categoria !== CAT_DEV && (await lerConfig()).atd_categorias.includes(CAT_DEV)
+    await db.update('atendimentos', atd.id, { status: 'Virou pedido', atualizado_em: t, ...(atd.primeira_resposta_em ? {} : { primeira_resposta_em: t }),
+      ...(viraDevolucao ? { categoria: CAT_DEV } : {}) })
     if (!pedido.chamado) await db.update('pedidos', pedido.id, { chamado: atd.numero })
-    await registrarInteracao(user, atd.id, 'pedido', `Gerou o pedido ${pedido.numero} (${pedido.tipo === 'DEV' ? 'devolução' : 'assistência'}). O andamento no laboratório aparece neste atendimento.`)
+    await registrarInteracao(user, atd.id, 'pedido', `Gerou o pedido ${pedido.numero} (${pedido.tipo === 'DEV' ? 'devolução' : 'assistência'}). O andamento no laboratório aparece neste atendimento.` +
+      (viraDevolucao ? ` Categoria: ${atd.categoria} → ${CAT_DEV} (o atendimento começou como ${atd.categoria}).` : ''))
   } catch (e) { console.warn('Falha ao ligar o pedido ao atendimento', e) }
 }

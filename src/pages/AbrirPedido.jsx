@@ -4,7 +4,7 @@ import { criarPedido, pedidosAbertosComSerial } from '../lib/api.js'
 import { MODELOS, NAO_IDENTIFICADO, atendimentoVazio, modeloPorId, parseIds, totaisPorModelo, fmtDataHora, tipoPedidoDaCategoria } from '../lib/regras.js'
 import { CamposAtendimento, EscolherAnexos } from '../atendimento.jsx'
 import { guardar } from '../lib/dialogos.js'
-import { CHAVE_PEDIDO_DE_ATD } from './Atendimentos.jsx'
+import { CHAVE_PEDIDO_DE_ATD, CHAVE_TIPO_DE_ATD } from './Atendimentos.jsx'
 
 export default function AbrirPedido({ irPara }) {
   const { user, dados, recarregar } = useApp()
@@ -33,12 +33,13 @@ export default function AbrirPedido({ irPara }) {
   // Veio do "Gerar pedido" de um atendimento: já preenche com os dados do ticket.
   useEffect(() => {
     const id = guardar.get(CHAVE_PEDIDO_DE_ATD)
+    const tipoEscolhido = guardar.get(CHAVE_TIPO_DE_ATD)
     if (!id) return
-    guardar.del(CHAVE_PEDIDO_DE_ATD)
+    guardar.del(CHAVE_PEDIDO_DE_ATD); guardar.del(CHAVE_TIPO_DE_ATD)
     const a = dados.atendimentos.find((x) => x.id === id)
     if (!a) return
     setAtdOrigem(a)
-    setTipo(tipoPedidoDaCategoria(a.categoria))
+    setTipo(['DEV', 'AST'].includes(tipoEscolhido) ? tipoEscolhido : tipoPedidoDaCategoria(a.categoria))
     setCliente(a.cliente)
     setProblema([a.assunto, a.descricao].filter(Boolean).join(' · '))
     if (Array.isArray(a.seriais) && a.seriais.length) setTexto(a.seriais.join('\n'))

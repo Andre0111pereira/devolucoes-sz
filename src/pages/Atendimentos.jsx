@@ -11,6 +11,7 @@ import { tempoDesde } from './Recebimento.jsx'
 const COR_PRIORIDADE = { Normal: 'b-neutro', Alta: 'b-warn', Urgente: 'b-bad' }
 const ICONE_INTERACAO = { abertura: '🎫', nota: '📝', contato: '📞', status: '🔁', pedido: '📦', edicao: '✏️' }
 export const CHAVE_PEDIDO_DE_ATD = 'sz_pedido_de_atendimento'
+export const CHAVE_TIPO_DE_ATD = 'sz_pedido_de_atendimento_tipo'
 
 export const BadgePrioridade = ({ p }) => (p && p !== 'Normal' ? <span className={'badge ' + COR_PRIORIDADE[p]}>{p}</span> : null)
 
@@ -121,7 +122,8 @@ export function DetalheAtendimento({ atendimento, onClose, irPara }) {
   }
   const mover = (status, extra = {}) => agir(() => movimentarAtendimento(user, atd, { status, ...extra }))
   const registrar = () => agir(async () => { await movimentarAtendimento(user, atd, { texto, tipo }); setTexto('') })
-  const gerarPedido = () => { guardar.set(CHAVE_PEDIDO_DE_ATD, atd.id); onClose(); irPara?.('abrir') }
+  const gerarPedido = (tipoPedido) => { guardar.set(CHAVE_PEDIDO_DE_ATD, atd.id); guardar.set(CHAVE_TIPO_DE_ATD, tipoPedido); onClose(); irPara?.('abrir') }
+  const mudarCategoria = (categoria) => agir(() => editarAtendimento(user, atd, { categoria }))
 
   return (
     <Modal titulo={`${atd.numero} · ${atd.cliente}`} onClose={onClose} largura={860}>
@@ -129,7 +131,12 @@ export function DetalheAtendimento({ atendimento, onClose, irPara }) {
         <Badge s={atd.status} />
         <BadgePrioridade p={atd.prioridade} />
         {atdParado(atd) && <span className="badge b-bad">Parado há {tempoDesde(atd.atualizado_em || atd.criado_em)}</span>}
-        <span className="chip">{atd.categoria}</span>
+        {podeEditar ? (
+          <select value={atd.categoria} disabled={salvando} onChange={(e) => mudarCategoria(e.target.value)} title="Categoria do atendimento (a mudança fica no histórico)"
+            style={{ width: 'auto', padding: '3px 8px', fontSize: 13, borderRadius: 999 }}>
+            {[...new Set([...dados.cfg.atd_categorias, atd.categoria])].map((c) => <option key={c}>{c}</option>)}
+          </select>
+        ) : <span className="chip">{atd.categoria}</span>}
         <span className="chip">{atd.canal}</span>
         <span className="chip">Aberto em {fmtDataHora(atd.criado_em)} pelo {atd.criado_por_nome}</span>
         {atd.primeira_resposta_em && <span className="chip">1º atendimento {fmtDataHora(atd.primeira_resposta_em)}</span>}
@@ -177,9 +184,12 @@ export function DetalheAtendimento({ atendimento, onClose, irPara }) {
         <div className="card" style={{ padding: '10px 14px', marginBottom: 12 }}>
           <div className="linha-titulo" style={{ marginBottom: 6 }}>
             <b>Pedidos deste atendimento</b>
-            {podeEditar && !atdEncerrado(atd) && <div className="dir"><button className="btn laranja peq" onClick={gerarPedido}>📦 {pedidos.length ? 'Gerar outro pedido' : 'Gerar pedido (DEV/AST)'}</button></div>}
+            {podeEditar && !atdEncerrado(atd) && <div className="dir">
+              <button className="btn laranja peq" onClick={() => gerarPedido('AST')}>🔧 Gerar assistência (AST)</button>
+              <button className="btn laranja peq" onClick={() => gerarPedido('DEV')}>↩ Gerar devolução (DEV)</button>
+            </div>}
           </div>
-          {!pedidos.length && <div className="muted" style={{ fontSize: 13.5 }}>Se não der para resolver no atendimento, gere o pedido: ele já vai com o cliente, os IDs e o relato, e o andamento no laboratório aparece aqui.</div>}
+          {!pedidos.length && <div className="muted" style={{ fontSize: 13.5 }}>Se não der para resolver no atendimento, gere o pedido de assistência ou de devolução (mesmo que tenha começado como dúvida): ele já vai com o cliente, os IDs e o relato, e o andamento no laboratório aparece aqui.</div>}
           {pedidos.length > 0 && (
             <table>
               <thead><tr><th>Pedido</th><th>Status</th><th>Peças</th><th>Laudo</th></tr></thead>

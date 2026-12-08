@@ -53,15 +53,16 @@ function EncerrarSemRetorno({ pendencias, onClose, onFeito }) {
   const clientes = [...new Set(pendencias.map((p) => p.cliente || '—'))]
   const salvar = async () => {
     setErro(''); setSalvando(true)
-    try { await encerrarPendenciasSemRetorno(user, pendencias, { motivo, obs, arquivos }); onFeito() }
+    try { await encerrarPendenciasSemRetorno(user, pendencias, { motivo, obs, arquivos }); onFeito({ motivo, qtd: pendencias.length, seriais: pendencias.map((p) => p.serial) }) }
     catch (e) { setErro(e.message); setSalvando(false) }
   }
   return (
     <Modal titulo={`Encerrar sem retorno · ${pendencias.length} ID(s)`} onClose={onClose} largura={640}>
-      <p className="muted" style={{ marginTop: 0 }}>
-        <span className="mono">{pendencias.slice(0, 8).map((p) => p.serial).join(', ')}{pendencias.length > 8 ? ` e mais ${pendencias.length - 8}` : ''}</span>
-        {' · '}{clientes.join(', ')}
-      </p>
+      <div className="alerta info" style={{ display: 'block', marginBottom: 10 }}>
+        <div><b>{pendencias.length} ID(s) serão encerrados</b>{clientes.length > 1 ? ` · ${clientes.length} clientes` : ` · ${clientes[0]}`}</div>
+        {clientes.length > 1 && <div style={{ fontSize: 13 }}>{clientes.map((c) => `${c}: ${pendencias.filter((p) => (p.cliente || '—') === c).length}`).join(' · ')}</div>}
+        <div className="mono" style={{ fontSize: 12.5, maxHeight: 90, overflowY: 'auto', marginTop: 4 }}>{pendencias.map((p) => p.serial).join(', ')}</div>
+      </div>
       <div className="grid">
         <div className="campo"><span>Motivo</span>
           <div className="seg">{SEM_RETORNO.map((m) => <button key={m} type="button" className={motivo === m ? 'on' : ''} onClick={() => setMotivo(m)}>{m}</button>)}</div>
@@ -103,6 +104,11 @@ export default function Pendencias() {
   const podeEncerrar = ['suporte', 'gestao'].includes(user.perfil)
   const [sel, setSel] = useState(() => new Set())
   const [encerrando, setEncerrando] = useState(null)
+  const [colando, setColando] = useState(false)
+  const [textoIds, setTextoIds] = useState('')
+  const [resColagem, setResColagem] = useState(null)
+  const [soMarcados, setSoMarcados] = useState(false)
+  const [feito, setFeito] = useState(null)
 
   const carregar = async () => {
     const r = await listarPendencias()
@@ -116,17 +122,35 @@ export default function Pendencias() {
   const filtrada = useMemo(() => {
     const b = busca.trim().toLowerCase()
     return (lista || [])
-      .filter((p) => !filtroStatus || statusDe(p) === filtroStatus)
+      .filter((p) => !soMarcados || sel.has(p.id))
+      .filter((p) => soMarcados || !filtroStatus || statusDe(p) === filtroStatus)
       .filter((p) => !cliente || p.cliente === cliente)
       .filter((p) => !b || `${p.serial} ${p.pedido_as} ${p.cliente} ${p.comercial}`.toLowerCase().includes(b))
       .sort((a, b2) => String(a.cliente).localeCompare(String(b2.cliente)) || String(a.data_pedido).localeCompare(String(b2.data_pedido)))
-  }, [lista, busca, filtroStatus, cliente])
+  }, [lista, busca, filtroStatus, cliente, soMarcados, sel])
 
   if (lista === null) return <div className="vazio">Carregando…</div>
 
   const faltando = lista.filter((p) => !p.devolvido_em && !semRetorno(p))
   const encerradas = lista.filter((p) => !p.devolvido_em && semRetorno(p))
-  const selecionadas = filtrada.filter((p) => sel.has(p.id) && statusDe(p) === 'Pendente')
+  const selecionadas = lista.filter((p) => sel.has(p.id) && statusDe(p) === 'Pendente')
+  const porClienteSel = Object.entries(selecionadas.reduce((m, p) => ((m[p.cliente || '—'] = (m[p.cliente || '—'] || 0) + 1), m), {})).sort((a, b) => b[1] - a[1])
+  // Cola vários IDs de uma vez: marca os pendentes e mostra o que não pôde ser marcado.
+  const marcarColados = () => {
+    const ids = [...new Set((textoIds.match(/\d{7,}/g) || []))]
+    const porSerial = new Map(lista.map((p) => [String(p.serial), p]))
+    const r = { colados: ids.length, marcados: [], recebidos: [], encerrados: [], fora: [] }
+    for (const id of ids) {
+      const p = porSerial.get(id)
+      if (!p) r.fora.push(id)
+      else if (statusDe(p) === 'Pendente') r.marcados.push(p)
+      else if (statusDe(p) === 'Recebido') r.recebidos.push(id)
+      else r.encerrados.push(id)
+    }
+    setSel((s) => new Set([...s, ...r.marcados.map((p) => p.id)]))
+    setResColagem(r)
+    if (r.marcados.length) setSoMarcados(true)
+  }
   const pendentesVisiveis = filtrada.filter((p) => statusDe(p) === 'Pendente').slice(0, 1000)
   const alternar = (id) => setSel((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
   const devolvidas = lista.filter((p) => p.devolvido_em)
@@ -176,11 +200,43 @@ export default function Pendencias() {
             <select value={cliente} onChange={(e) => setCliente(e.target.value)}><option value="">Todos</option>{clientes.map((c) => <option key={c}>{c}</option>)}</select>
           </label>
         </div>
-        {podeEncerrar && pendentesVisiveis.length > 0 && (
-          <div className="chips" style={{ marginTop: 12, alignItems: 'center' }}>
-            <span className="muted">Cancelamento ou já pago? Marque os IDs e</span>
-            <button className="btn laranja peq" disabled={!selecionadas.length} onClick={() => setEncerrando(selecionadas)}>Encerrar sem retorno ({selecionadas.length})</button>
-            {selecionadas.length > 0 && <button className="btn peq" onClick={() => setSel(new Set())}>Limpar seleção</button>}
+        {feito && (
+          <div className="alerta ok" style={{ marginTop: 12, display: 'block' }}>
+            <b>✔ {feito.qtd} pendência(s) encerrada(s) como "{feito.motivo}".</b>
+            <div className="mono" style={{ fontSize: 12.5, marginTop: 2 }}>{feito.seriais.join(', ')}</div>
+            <div className="acoes"><button className="btn peq" onClick={() => setFeito(null)}>OK</button></div>
+          </div>
+        )}
+        {podeEncerrar && faltando.length > 0 && (
+          <div className="card" style={{ marginTop: 12, padding: '10px 14px', background: selecionadas.length ? '#fff7ef' : '#fafbfd' }}>
+            <div className="chips" style={{ alignItems: 'center' }}>
+              <span><b style={{ fontSize: 18 }}>{selecionadas.length}</b> ID(s) marcado(s)</span>
+              {porClienteSel.length > 1 && <span className="muted" style={{ fontSize: 13 }}>{porClienteSel.map(([c, n]) => `${c}: ${n}`).join(' · ')}</span>}
+              <button className="btn peq" onClick={() => { setColando((c) => !c); setResColagem(null) }}>📋 Colar lista de IDs</button>
+              <button className="btn laranja peq" disabled={!selecionadas.length} onClick={() => setEncerrando(selecionadas)}>Encerrar sem retorno ({selecionadas.length})</button>
+              {selecionadas.length > 0 && <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontSize: 14, cursor: 'pointer' }}>
+                <input type="checkbox" checked={soMarcados} onChange={(e) => setSoMarcados(e.target.checked)} /> Mostrar só os marcados</label>}
+              {selecionadas.length > 0 && <button className="btn peq" onClick={() => { setSel(new Set()); setSoMarcados(false); setResColagem(null) }}>Limpar seleção</button>}
+            </div>
+            <div className="muted" style={{ fontSize: 13, marginTop: 4 }}>Cancelamento ou já pago pelo cliente? Marque os IDs na lista (ou cole vários de uma vez) e encerre sem retorno.</div>
+            {colando && (
+              <div style={{ marginTop: 8 }}>
+                <textarea className="mono" style={{ minHeight: 90, width: '100%' }} value={textoIds} onChange={(e) => setTextoIds(e.target.value)}
+                  placeholder={'Cole os IDs: um por linha, ou separados por vírgula/espaço\n2010012345\n2010012346'} />
+                <div className="chips" style={{ marginTop: 6, alignItems: 'center' }}>
+                  <button className="btn primario peq" disabled={!textoIds.trim()} onClick={marcarColados}>Marcar estes IDs</button>
+                  <span className="muted" style={{ fontSize: 13 }}>{(textoIds.match(/\d{7,}/g) || []).length ? `${new Set(textoIds.match(/\d{7,}/g)).size} ID(s) na lista colada` : ''}</span>
+                </div>
+              </div>
+            )}
+            {resColagem && (
+              <div className={'alerta ' + (resColagem.marcados.length === resColagem.colados ? 'ok' : 'warn')} style={{ marginTop: 8, display: 'block', fontSize: 14 }}>
+                <div><b>{resColagem.marcados.length} de {resColagem.colados} ID(s) colado(s) foram marcados.</b></div>
+                {resColagem.recebidos.length > 0 && <div>Já recebidos (voltaram): <span className="mono">{resColagem.recebidos.join(', ')}</span></div>}
+                {resColagem.encerrados.length > 0 && <div>Já encerrados sem retorno: <span className="mono">{resColagem.encerrados.join(', ')}</span></div>}
+                {resColagem.fora.length > 0 && <div>Não estão na lista de pendências: <span className="mono">{resColagem.fora.join(', ')}</span></div>}
+              </div>
+            )}
           </div>
         )}
         <div style={{ overflowX: 'auto', marginTop: 12 }}>
@@ -218,7 +274,7 @@ export default function Pendencias() {
         </div>
       </div>
       {encerrando && <EncerrarSemRetorno pendencias={encerrando} onClose={() => setEncerrando(null)}
-        onFeito={() => { setEncerrando(null); setSel(new Set()); carregar() }} />}
+        onFeito={(r) => { setEncerrando(null); setSel(new Set()); setSoMarcados(false); setResColagem(null); setTextoIds(''); setColando(false); setFeito(r); carregar() }} />}
     </>
   )
 }

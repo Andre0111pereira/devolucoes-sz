@@ -49,20 +49,20 @@ function AvisoNovaVersao() {
 }
 
 const ABAS = [
-  { id: 'atendimentos', nome: 'Atendimentos', perfis: ['suporte', 'gestao'], C: Atendimentos },
-  { id: 'abrir', nome: 'Abrir pedido', perfis: ['suporte', 'gestao'], C: AbrirPedido },
-  { id: 'suporte', nome: 'Painel do Suporte', perfis: ['suporte', 'gestao'], C: PainelSuporte },
-  { id: 'bipagem', nome: 'Bipagem e recebimento', perfis: ['laboratorio', 'gestao', 'recebimento'], C: Bipagem },
-  { id: 'recebimento', nome: 'Avisos de chegada', perfis: ['recebimento', 'gestao'], C: Recebimento },
-  { id: 'pendencias', nome: 'Pendências de retorno', perfis: ['suporte', 'laboratorio', 'gestao'], C: Pendencias },
-  { id: 'javoltaram', nome: 'Retornos concluídos', perfis: ['suporte', 'laboratorio', 'gestao'], C: JaVoltaram },
-  { id: 'analise', nome: 'Análise e baixa', perfis: ['laboratorio', 'gestao'], C: Analise },
-  { id: 'destinacao', nome: 'Destinação final', perfis: ['laboratorio', 'gestao'], C: Destinacao },
-  { id: 'pedidos', nome: 'Pedidos e laudos', perfis: ['laboratorio'], C: PedidosLab },
-  { id: 'suntech', nome: 'Suntech', perfis: ['laboratorio', 'gestao'], C: Suntech },
-  { id: 'tv', nome: 'Painel TV', perfis: ['suporte', 'laboratorio', 'gestao'], C: PainelTV },
-  { id: 'indicadores', nome: 'Indicadores', perfis: ['gestao'], C: Indicadores },
-  { id: 'config', nome: 'Configurações e auditoria', perfis: ['gestao'], C: Configuracoes },
+  { id: 'atendimentos', icone: '💬', grupo: 'Atendimento', dica: 'registre cada contato do cliente (ticket) e acompanhe até resolver ou virar pedido', nome: 'Atendimentos', perfis: ['suporte', 'gestao'], C: Atendimentos },
+  { id: 'abrir', icone: '➕', grupo: 'Atendimento', dica: 'abra um pedido de devolução (DEV) ou assistência (AST) com os IDs', nome: 'Abrir pedido', perfis: ['suporte', 'gestao'], C: AbrirPedido },
+  { id: 'suporte', icone: '📋', grupo: 'Atendimento', dica: 'acompanhe os pedidos, o que está com o laboratório e o que precisa da sua decisão', nome: 'Painel do Suporte', perfis: ['suporte', 'gestao'], C: PainelSuporte },
+  { id: 'bipagem', icone: '📦', grupo: 'Recebimento', dica: 'bipe os IDs que chegaram', nome: 'Bipagem e recebimento', perfis: ['laboratorio', 'gestao', 'recebimento'], C: Bipagem },
+  { id: 'recebimento', icone: '🚚', grupo: 'Recebimento', dica: 'avise o laboratório que chegaram equipamentos', nome: 'Avisos de chegada', perfis: ['recebimento', 'gestao'], C: Recebimento },
+  { id: 'pendencias', icone: '⏳', grupo: 'Retornos de assistência', dica: 'IDs trocados em assistência que o cliente ainda não devolveu', nome: 'Pendências de retorno', perfis: ['suporte', 'laboratorio', 'gestao'], C: Pendencias },
+  { id: 'javoltaram', icone: '✅', grupo: 'Retornos de assistência', dica: 'IDs de assistência que já voltaram', nome: 'Retornos concluídos', perfis: ['suporte', 'laboratorio', 'gestao'], C: JaVoltaram },
+  { id: 'analise', icone: '🔬', grupo: 'Laboratório', dica: 'analise as peças recebidas e gere o laudo', nome: 'Análise e baixa', perfis: ['laboratorio', 'gestao'], C: Analise },
+  { id: 'destinacao', icone: '🏁', grupo: 'Laboratório', dica: 'dê o destino final às peças depois da decisão do Suporte', nome: 'Destinação final', perfis: ['laboratorio', 'gestao'], C: Destinacao },
+  { id: 'pedidos', icone: '📄', grupo: 'Laboratório', dica: 'consulte pedidos e laudos', nome: 'Pedidos e laudos', perfis: ['laboratorio'], C: PedidosLab },
+  { id: 'suntech', icone: '🛠', grupo: 'Laboratório', dica: 'lotes enviados para conserto na Suntech', nome: 'Suntech', perfis: ['laboratorio', 'gestao'], C: Suntech },
+  { id: 'tv', icone: '📺', grupo: 'Gestão', dica: 'painel para a TV', nome: 'Painel TV', perfis: ['suporte', 'laboratorio', 'gestao'], C: PainelTV },
+  { id: 'indicadores', icone: '📊', grupo: 'Gestão', dica: 'números do período e exportação', nome: 'Indicadores', perfis: ['gestao'], C: Indicadores },
+  { id: 'config', icone: '⚙️', grupo: 'Gestão', dica: 'parâmetros, listas, clientes e auditoria', nome: 'Configurações e auditoria', perfis: ['gestao'], C: Configuracoes },
 ]
 const NOME_PERFIL = { suporte: 'Suporte', laboratorio: 'Laboratório', gestao: 'Gestão', recebimento: 'Recebimento' }
 
@@ -199,10 +199,14 @@ function Casca() {
           {trocandoSenha && <TrocarSenha onClose={() => setTrocandoSenha(false)} />}
         </div>
       </header>
-      <nav className="abas">
-        {permitidas.map((a) => (
-          <button key={a.id} className={a.id === aba.id ? 'ativa' : ''} onClick={() => irPara(a.id)}>
-            {a.nome}
+      <nav className="menu">
+        {[...new Set(permitidas.map((a) => a.grupo))].map((g) => (
+          <div key={g} className="grupo">
+            <div className="grupo-nome">{g}</div>
+            <div className="grupo-botoes">
+        {permitidas.filter((a) => a.grupo === g).map((a) => (
+          <button key={a.id} className={a.id === aba.id ? 'ativa' : ''} onClick={() => irPara(a.id)} title={a.dica} aria-label={a.nome}>
+            <span className="ico">{a.icone}</span>{a.nome}
             {a.id === 'suporte' && alertasSuporte > 0 && <span className="badge b-bad">{alertasSuporte}</span>}
             {a.id === 'atendimentos' && atdParados > 0 && <span className="badge b-bad" title="Atendimentos parados há mais de 24 h">{atdParados}</span>}
             {a.id === 'atendimentos' && !atdParados && atdNaFila > 0 && <span className="badge b-info" title="Atendimentos na fila (ainda não atendidos)">{atdNaFila}</span>}
@@ -211,7 +215,11 @@ function Casca() {
             {a.id === 'bipagem' && paraRetirar > 0 && user.perfil !== 'recebimento' && <span className="badge b-info" title="Equipamentos disponíveis para retirada no recebimento">📦 {paraRetirar}</span>}
           </button>
         ))}
+            </div>
+          </div>
+        ))}
       </nav>
+      <div className="dica-aba"><b>{aba.icone} {aba.nome}</b> · {aba.dica}</div>
       <AvisoNovaVersao />
       <C irPara={irPara} />
       <VisualizadorLaudo />
