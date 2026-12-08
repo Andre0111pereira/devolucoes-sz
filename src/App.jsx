@@ -41,7 +41,7 @@ function AvisoNovaVersao() {
   }, [])
   if (!nova) return null
   return (
-    <div className="alerta info" style={{ margin: '8px 16px', display: 'flex', alignItems: 'center', gap: 12 }}>
+    <div className="alerta info" style={{ marginBottom: 16, display: 'flex', alignItems: 'center', gap: 12 }}>
       <div><b>Há uma versão nova do sistema.</b> Clique em Atualizar para carregar as novidades.</div>
       <div className="acoes"><button className="btn primario peq" onClick={() => location.reload()}>Atualizar</button></div>
     </div>
@@ -166,6 +166,7 @@ function TrocarSenha({ onClose }) {
 function Casca() {
   const { user, dados, atualizado } = useApp()
   const [trocandoSenha, setTrocandoSenha] = useState(false)
+  const [menuAberto, setMenuAberto] = useState(false)
   const permitidas = ABAS.filter((a) => a.perfis.includes(user.perfil))
   const [hash, irPara] = useHash()
   const aba = permitidas.find((a) => a.id === hash) || permitidas[0]
@@ -184,44 +185,66 @@ function Casca() {
   const atdNaFila = dados.atendimentos.filter((a) => a.status === 'Aberto').length
   const atdParados = dados.atendimentos.filter((a) => atdParado(a)).length
   const C = aba.C
+  const grupos = [...new Set(permitidas.map((a) => a.grupo))]
+  const hoje = new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' })
+  const modo = backend.modo === 'demo' ? (backend.zerado ? 'Teste em campo' : 'Modo demonstração') : backend.modo === 'online' ? 'Ambiente de teste' : ''
+  const papel = user.nome !== NOME_PERFIL[user.perfil] ? NOME_PERFIL[user.perfil] : (user.email || 'Perfil ' + (NOME_PERFIL[user.perfil] || ''))
+  const ir = (id) => { setMenuAberto(false); irPara(id); document.querySelector('.conteudo')?.scrollTo?.(0, 0) }
   return (
-    <div className="app">
-      <header className="topo">
-        <img src="./logo-horizontal.png" alt="Santos & Zanon" />
-        <div>
-          <h1>Devoluções e Assistência</h1>
-          <div className="sub"><span className="dot" /> atualizado {atualizado?.toLocaleString('pt-BR')}{backend.modo === 'demo' && (backend.zerado ? ' · teste em campo' : ' · modo demonstração')}{backend.modo === 'online' && ' · ambiente de teste'}</div>
+    <div className={`casca${menuAberto ? ' menu-aberto' : ''}`}>
+      <aside className="lateral" aria-label="Menu principal">
+        <div className="lateral-topo">
+          <img src="./logo.png" alt="" />
+          <div><b>Santos &amp; Zanon</b><span>Devoluções e Assistência</span></div>
         </div>
-        <div className="usuario">
-          <span>{user.nome}</span>{user.nome !== NOME_PERFIL[user.perfil] && <span className="papel">{NOME_PERFIL[user.perfil]}</span>}
-          {backend.trocarSenha && <button onClick={() => setTrocandoSenha(true)} style={{ background: 'transparent', color: '#fff', border: '1px solid rgba(255,255,255,.4)' }}>Trocar senha</button>}
-          <button onClick={() => backend.logout()}>Sair</button>
-          {trocandoSenha && <TrocarSenha onClose={() => setTrocandoSenha(false)} />}
-        </div>
-      </header>
-      <nav className="menu">
-        {[...new Set(permitidas.map((a) => a.grupo))].map((g) => (
-          <div key={g} className="grupo">
-            <div className="grupo-nome">{g}</div>
-            <div className="grupo-botoes">
-        {permitidas.filter((a) => a.grupo === g).map((a) => (
-          <button key={a.id} className={a.id === aba.id ? 'ativa' : ''} onClick={() => irPara(a.id)} title={a.dica} aria-label={a.nome}>
-            <span className="ico">{a.icone}</span>{a.nome}
-            {a.id === 'suporte' && alertasSuporte > 0 && <span className="badge b-bad">{alertasSuporte}</span>}
-            {a.id === 'atendimentos' && atdParados > 0 && <span className="badge b-bad" title="Atendimentos parados há mais de 24 h">{atdParados}</span>}
-            {a.id === 'atendimentos' && !atdParados && atdNaFila > 0 && <span className="badge b-info" title="Atendimentos na fila (ainda não atendidos)">{atdNaFila}</span>}
-            {a.id === 'destinacao' && aguardandoDestino > 0 && <span className="badge b-warn">{aguardandoDestino}</span>}
-            {a.id === 'bipagem' && instrucoesLab > 0 && <span className="badge b-warn" title="Instruções do Suporte para peças sem conhecimento">{instrucoesLab}</span>}
-            {a.id === 'bipagem' && paraRetirar > 0 && user.perfil !== 'recebimento' && <span className="badge b-info" title="Equipamentos disponíveis para retirada no recebimento">📦 {paraRetirar}</span>}
-          </button>
-        ))}
+        <nav className="menu">
+          {grupos.map((g) => (
+            <div key={g} className="grupo">
+              <p className="grupo-nome">{g}</p>
+              {permitidas.filter((a) => a.grupo === g).map((a) => (
+                <button key={a.id} className={a.id === aba.id ? 'ativa' : ''} onClick={() => ir(a.id)} title={a.dica} aria-label={a.nome} aria-current={a.id === aba.id ? 'page' : undefined}>
+                  <span className="ico">{a.icone}</span><span className="nome">{a.nome}</span>
+                  {a.id === 'suporte' && alertasSuporte > 0 && <span className="badge b-bad">{alertasSuporte}</span>}
+                  {a.id === 'atendimentos' && atdParados > 0 && <span className="badge b-bad" title="Atendimentos parados há mais de 24 h">{atdParados}</span>}
+                  {a.id === 'atendimentos' && !atdParados && atdNaFila > 0 && <span className="badge b-info" title="Atendimentos na fila (ainda não atendidos)">{atdNaFila}</span>}
+                  {a.id === 'destinacao' && aguardandoDestino > 0 && <span className="badge b-warn">{aguardandoDestino}</span>}
+                  {a.id === 'bipagem' && instrucoesLab > 0 && <span className="badge b-warn" title="Instruções do Suporte para peças sem conhecimento">{instrucoesLab}</span>}
+                  {a.id === 'bipagem' && paraRetirar > 0 && user.perfil !== 'recebimento' && <span className="badge b-info" title="Equipamentos disponíveis para retirada no recebimento">📦 {paraRetirar}</span>}
+                </button>
+              ))}
             </div>
+          ))}
+        </nav>
+        <div className="lateral-usuario">
+          <span className="avatar">{(user.nome || '?').trim().charAt(0).toUpperCase()}</span>
+          <div className="quem"><b>{user.nome}</b><span>{papel}</span></div>
+          <div className="acoes-usuario">
+            {backend.trocarSenha && <button onClick={() => setTrocandoSenha(true)} title="Trocar senha">Trocar senha</button>}
+            <button onClick={() => backend.logout()}>Sair</button>
           </div>
-        ))}
-      </nav>
-      <div className="dica-aba"><b>{aba.icone} {aba.nome}</b> · {aba.dica}</div>
-      <AvisoNovaVersao />
-      <C irPara={irPara} />
+        </div>
+      </aside>
+      <div className="fundo-lateral" onClick={() => setMenuAberto(false)} />
+      <div className="principal">
+        <header className="topo">
+          <button className="abrir-menu" aria-label="Abrir menu" onClick={() => setMenuAberto(true)}>☰</button>
+          <div className="topo-titulo">
+            <h1>{aba.nome}</h1>
+            <div className="sub">{aba.dica.charAt(0).toUpperCase() + aba.dica.slice(1)}</div>
+          </div>
+          <div className="topo-dir">
+            {modo && <span className="pilula aviso">{modo}</span>}
+            <span className="pilula" title={'Dados atualizados em ' + (atualizado?.toLocaleString('pt-BR') || '')}><span className="dot" /> {hoje.charAt(0).toUpperCase() + hoje.slice(1)} · {atualizado?.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</span>
+            {permitidas.some((a) => a.id === 'tv') && <button className="btn primario" onClick={() => ir('tv')}>📺 Painel TV</button>}
+          </div>
+        </header>
+        <main className="conteudo">
+          <AvisoNovaVersao />
+          <C irPara={irPara} />
+        </main>
+        <footer className="rodape">© {new Date().getFullYear()} Santos &amp; Zanon. Todos os direitos reservados.</footer>
+      </div>
+      {trocandoSenha && <TrocarSenha onClose={() => setTrocandoSenha(false)} />}
       <VisualizadorLaudo />
     </div>
   )
