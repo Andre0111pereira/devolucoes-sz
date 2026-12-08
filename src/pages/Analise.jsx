@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { useApp } from '../contexto.jsx'
-import { Badge, Foto, Fotos, ListaAnexos, Modal, Reportado, abrirLaudo, mostrarLaudo } from '../componentes.jsx'
+import { Badge, Foto, Fotos, ListaAnexos, Modal, OrigemAtendimento, Reportado, abrirLaudo, mostrarLaudo } from '../componentes.jsx'
 import { completarComunicacao, comunicacoes, concluirAnalise, concluirRecebimento, desfazerAnalise, iniciarAnalise, marcarBoas, registrarRuim, salvarDadosAnalise } from '../lib/api.js'
 import { ETAPA, aguardandoIds, analiseFechada, diasParado, fmtData, fmtDataHora, fotosDe, parseIds, textoEsperada, totaisPorModelo } from '../lib/regras.js'
 import { avisar, confirmar, guardar } from '../lib/dialogos.js'
@@ -259,6 +259,7 @@ export default function Analise() {
             )}
             {sel.problema_reportado && <div className="alerta info" style={{ marginBottom: 10 }}><div><b>Problema reportado pelo cliente:</b> {sel.problema_reportado}</div></div>}
             <ListaAnexos pedido={sel} />
+            <OrigemAtendimento pedido={sel} aberto={false} />
             <div className="chips">
               <span className="chip">A analisar<b>{aAnalisar.length}</b></span>
               <span className="chip">Boas<b>{pecas.filter((p) => p.status === 'Boa').length}</b></span>

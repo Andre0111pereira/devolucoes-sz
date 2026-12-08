@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { useApp } from './contexto.jsx'
-import { urlArquivo, listar, adicionarAnexos, atualizarAtendimento, desfazerAnalise, gerarLaudo, laudoAtualizado, laudoInterno, reabrirAnalise, removerAnexo, voltarParaTratativa } from './lib/api.js'
+import { interacoesDoAtendimento, urlArquivo, listar, adicionarAnexos, atualizarAtendimento, desfazerAnalise, gerarLaudo, laudoAtualizado, laudoInterno, reabrirAnalise, removerAnexo, voltarParaTratativa } from './lib/api.js'
 import { aguardandoIds, analiseFechada, atendimentoVazio, diasParado, fmtData, fmtDataHora, fotosDe, textoEsperada, totaisPorModelo } from './lib/regras.js'
 import { CamposAtendimento, EscolherAnexos } from './atendimento.jsx'
 import { backend } from './lib/backend.js'
@@ -35,6 +35,46 @@ export function Telefone({ numero, mensagem }) {
   )
 }
 export const saudacao = (nome) => `Olá${nome ? `, ${String(nome).trim().split(/\s+/)[0]}` : ''}! Aqui é do Suporte da Santos & Zanon`
+
+// Atendimento (ticket) que originou o pedido: de onde veio e tudo o que aconteceu nele.
+const ICONE_HIST = { abertura: '🎫', nota: '📝', contato: '📞', status: '🔁', pedido: '📦', edicao: '✏️' }
+export function OrigemAtendimento({ pedido, aberto = true }) {
+  const { dados, atualizado } = useApp()
+  const atd = pedido?.atendimento_id ? dados.atendimentos?.find((a) => a.id === pedido.atendimento_id) : null
+  const [hist, setHist] = useState(null)
+  useEffect(() => {
+    if (!atd) return
+    let vivo = true
+    interacoesDoAtendimento(atd.id).then((h) => vivo && setHist(h)).catch(() => vivo && setHist([]))
+    return () => { vivo = false }
+  }, [atd?.id, atd?.atualizado_em, atualizado])
+  if (!pedido?.atendimento_id) return null
+  if (!atd) return <div className="alerta info" style={{ marginBottom: 10 }}><div>Origem: atendimento {pedido.chamado || ''}</div></div>
+  return (
+    <details open={aberto} className="card" style={{ padding: '10px 14px', marginBottom: 12, background: '#f6f9ff', borderColor: 'var(--info)' }}>
+      <summary style={{ cursor: 'pointer' }}>
+        <b>🎫 Veio do atendimento <span className="mono">{atd.numero}</span></b>{' '}
+        <Badge s={atd.status} /> <span className="muted" style={{ fontSize: 13 }}>· {atd.canal} · {atd.categoria} · aberto em {fmtDataHora(atd.criado_em)} pelo {atd.criado_por_nome}</span>
+      </summary>
+      <div style={{ marginTop: 8 }}>
+        <div><b>{atd.assunto}</b></div>
+        {atd.descricao && <div style={{ whiteSpace: 'pre-wrap', fontSize: 14, marginTop: 2 }}>{atd.descricao}</div>}
+        {(atd.contato_nome || atd.contato_telefone) && <div className="muted" style={{ fontSize: 13, marginTop: 4 }}>Contato: {[atd.contato_nome, atd.contato_telefone, atd.contato_email].filter(Boolean).join(' · ')}</div>}
+        {atd.solucao && <div className="alerta ok" style={{ marginTop: 6 }}><div><b>Solução:</b> {atd.solucao}</div></div>}
+        <div style={{ fontWeight: 600, fontSize: 13.5, margin: '10px 0 4px' }}>Histórico do atendimento</div>
+        <div style={{ borderLeft: '2px solid var(--line)', paddingLeft: 10 }}>
+          {hist === null && <div className="muted">Carregando…</div>}
+          {hist?.map((h) => (
+            <div key={h.id} style={{ marginBottom: 6 }}>
+              <div className="muted" style={{ fontSize: 12 }}>{ICONE_HIST[h.tipo] || '•'} {fmtDataHora(h.em)} · {h.por_nome}{h.tipo === 'contato' ? ' · contato com o cliente' : h.tipo === 'nota' ? ' · nota interna' : ''}</div>
+              <div style={{ whiteSpace: 'pre-wrap', fontSize: 13.5 }}>{h.texto}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </details>
+  )
+}
 
 export const Badge = ({ s, children }) => <span className={'badge ' + (COR_STATUS[s] || 'b-neutro')}>{children || s || '—'}</span>
 
@@ -285,10 +325,10 @@ export function DetalhePedido({ pedido, onClose }) {
         <span className="chip">Aberto em {fmtDataHora(atual.criado_em)} por {atual.criado_por_nome}</span>
         <span className="chip">Recebido: <b>{atual.qtd_recebida}/{textoEsperada(atual)}</b></span>
         {atual.lote_sc_id && <span className="badge b-info">Origem: recebimento sem pedido {dados.lotesSc.find((l) => l.id === atual.lote_sc_id)?.numero || ''}{atual.processo_externo ? ` · processo ${atual.processo_externo}` : ''}</span>}
-        {atual.atendimento_id && <span className="badge b-info">Origem: atendimento {dados.atendimentos?.find((a) => a.id === atual.atendimento_id)?.numero || atual.chamado || ''}</span>}
         {atual.ids_na_chegada && <span className={'badge ' + (aguardandoIds(atual) ? 'b-warn' : 'b-neutro')}>{aguardandoIds(atual) ? 'IDs serão identificados na chegada' : 'IDs identificados na chegada'}</span>}
         {totaisPorModelo(pecas).map(([m, n]) => <span key={m} className="chip">{m}<b>{n}</b></span>)}
       </div>
+      <OrigemAtendimento pedido={atual} />
       {atual.problema_reportado && <div className="alerta info" style={{ marginBottom: 10 }}><div><b>Problema reportado pelo cliente:</b> {atual.problema_reportado}</div></div>}
       {atual.observacao && <p className="muted">Obs. interna: {atual.observacao}</p>}
       {atual.tratativa_em && <div className="alerta warn" style={{ marginBottom: 10 }}><div><b>Tratativa com o cliente</b> registrada pelo {atual.tratativa_por_nome} em {fmtDataHora(atual.tratativa_em)}{atual.tratativa_obs ? <>: {atual.tratativa_obs}</> : '.'}</div></div>}
