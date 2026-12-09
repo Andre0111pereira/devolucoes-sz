@@ -162,6 +162,12 @@ input:focus, select:focus, textarea:focus { outline: 2px solid rgba(30,58,95,.25
 .chip { background: var(--muted-bg); border-radius: 10px; padding: 6px 10px; font-size: 13.5px; }
 .chip b { font-family: 'Outfit'; margin-left: 4px; }
 
+/* Arrastar arquivos */
+.area-soltar { border: 2px dashed #cbd5e1; border-radius: 14px; padding: 12px; background: #f8fafc; transition: background .15s, border-color .15s; }
+.area-soltar.sobre { border-color: var(--navy-2); background: var(--info-bg); }
+.area-soltar-dica { font-size: 13px; color: var(--muted); margin-top: 8px; text-align: center; }
+.area-soltar.sobre .area-soltar-dica { color: var(--navy); font-weight: 700; font-size: 15px; }
+
 /* Ficha de análise por etapas */
 .etapas { display: flex; flex-wrap: wrap; gap: 6px 8px; }
 .etapas label { display: flex; gap: 6px; align-items: center; font-weight: 500; border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; cursor: pointer; background: #fff; }

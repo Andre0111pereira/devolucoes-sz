@@ -250,6 +250,12 @@ function Casca() {
   )
 }
 
+// Arquivo solto fora de uma área de anexos: o navegador abriria a imagem no lugar do sistema.
+if (typeof window !== 'undefined') {
+  window.addEventListener('dragover', (e) => e.preventDefault())
+  window.addEventListener('drop', (e) => e.preventDefault())
+}
+
 export default function App() {
   const [user, setUser] = useState(undefined)
   const [erroInicio, setErroInicio] = useState('')

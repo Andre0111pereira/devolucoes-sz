@@ -86,6 +86,27 @@ export function OrigemAtendimento({ pedido }) {
 
 export const Badge = ({ s, children }) => <span className={'badge ' + (COR_STATUS[s] || 'b-neutro')}>{children || s || '—'}</span>
 
+// Área onde dá para ARRASTAR arquivos (do Explorer, da área de trabalho, do WhatsApp Web…).
+export function AreaSoltar({ onArquivos, aceitar = () => true, children, texto = 'Arraste os arquivos para cá' }) {
+  const [sobre, setSobre] = useState(false)
+  return (
+    <div className={'area-soltar' + (sobre ? ' sobre' : '')}
+      onDragOver={(e) => { if ([...e.dataTransfer.types].includes('Files')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setSobre(true) } }}
+      onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setSobre(false) }}
+      onDrop={(e) => {
+        e.preventDefault(); setSobre(false)
+        const todos = [...e.dataTransfer.files]
+        const ok = todos.filter(aceitar)
+        if (ok.length) onArquivos(ok)
+        if (ok.length < todos.length) avisarDepois(`${todos.length - ok.length} arquivo(s) ignorado(s): tipo não aceito aqui.`)
+      }}>
+      {children}
+      <div className="area-soltar-dica">{sobre ? '⬇ Solte aqui' : texto}</div>
+    </div>
+  )
+}
+const avisarDepois = (m) => setTimeout(() => avisar(m), 0)
+
 export function Modal({ titulo, onClose, children, largura }) {
   useEffect(() => {
     const f = (e) => e.key === 'Escape' && onClose()

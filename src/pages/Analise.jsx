@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { useApp } from '../contexto.jsx'
-import { Badge, Foto, Fotos, ListaAnexos, Modal, OrigemAtendimento, Reportado, abrirLaudo, mostrarLaudo } from '../componentes.jsx'
+import { AreaSoltar, Badge, Foto, Fotos, ListaAnexos, Modal, OrigemAtendimento, Reportado, abrirLaudo, mostrarLaudo } from '../componentes.jsx'
 import { completarComunicacao, comunicacoes, concluirAnalise, concluirRecebimento, desfazerAnalise, iniciarAnalise, marcarBoas, marcarBoaComDados, registrarRuim, salvarDadosAnalise, salvarRascunhoAnalise } from '../lib/api.js'
 import { ETAPA, aguardandoIds, analiseFechada, diasParado, fmtData, fmtDataHora, fotosDe, parseIds, textoEsperada, totaisPorModelo } from '../lib/regras.js'
 import { avisar, confirmar, guardar } from '../lib/dialogos.js'
@@ -65,6 +65,16 @@ function FormAnalise({ peca, onClose }) {
   const [motivo, setMotivo] = useState((r ? r.motivo : peca.garantia_motivo) || '')
   const [manter, setManter] = useState(r ? (r.fotos || []) : fotosDe(peca))
   const [novas, setNovas] = useState([]) // { arquivo, previa }
+  const addFotos = (arqs) => setNovas((l) => [...l, ...arqs.map((a) => ({ arquivo: a, previa: URL.createObjectURL(a) }))])
+  // Print copiado (Ctrl+V) com a ficha aberta também entra como foto.
+  useEffect(() => {
+    const colar = (e) => {
+      const imgs = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith('image/'))
+      if (imgs.length) { e.preventDefault(); addFotos(imgs) }
+    }
+    window.addEventListener('paste', colar)
+    return () => window.removeEventListener('paste', colar)
+  }, [])
   const [parecer, setParecer] = useState((r ? r.parecer : peca.parecer) || '')
   const [ultimaCom, setUltimaCom] = useState(r?.ultimaCom || paraCampo(peca.ultima_comunicacao))
   // Sem data na peça: busca a última comunicação da base do Sitallcom.
@@ -141,7 +151,7 @@ function FormAnalise({ peca, onClose }) {
         <label className="campo">Descrição técnica deste equipamento (vai no laudo, na ficha dele)
           <textarea rows={3} value={parecer} onChange={(e) => mexeu(setParecer)(e.target.value)} placeholder="Ex.: conector com sinais de umidade, trilha da placa rompida próxima ao chip GSM" />
         </label>
-        <div>
+        <AreaSoltar onArquivos={addFotos} aceitar={(f) => f.type.startsWith('image/')} texto="📥 Arraste as fotos para cá (ou cole um print com Ctrl+V)">
           <div style={{ fontWeight: 600, fontSize: 13.5, marginBottom: 6 }}>Fotos ({total})</div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
             {manter.map((f) => (
@@ -160,14 +170,13 @@ function FormAnalise({ peca, onClose }) {
             ))}
             <label className="btn peq" style={{ cursor: 'pointer' }}>📷 Adicionar fotos
               <input type="file" accept="image/*" multiple style={{ display: 'none' }} onChange={(e) => {
-                const arqs = [...e.target.files]
-                setNovas((l) => [...l, ...arqs.map((a) => ({ arquivo: a, previa: URL.createObjectURL(a) }))])
+                addFotos([...e.target.files])
                 e.target.value = ''
               }} />
             </label>
           </div>
-          <div className="muted" style={{ fontSize: 12.5, marginTop: 4 }}>Pode escolher várias de uma vez. Todas vão no laudo, na ficha deste equipamento.</div>
-        </div>
+          <div className="muted" style={{ fontSize: 12.5, marginTop: 4 }}>Pode escolher ou arrastar várias de uma vez. Todas vão no laudo, na ficha deste equipamento.</div>
+        </AreaSoltar>
         <label className="campo" style={{ maxWidth: 260 }}>Última comunicação
           <input type="datetime-local" value={ultimaCom} onChange={(e) => mexeu(setUltimaCom)(e.target.value)} />
         </label>

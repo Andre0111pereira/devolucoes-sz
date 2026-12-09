@@ -2,6 +2,7 @@
 // Usado na abertura do pedido e na edição posterior.
 import React from 'react'
 import { FORMAS_ENVIO } from './lib/regras.js'
+import { AreaSoltar } from './componentes.jsx'
 
 export function CamposAtendimento({ valor, onChange }) {
   const set = (k) => (e) => onChange({ ...valor, [k]: e.target.value })
@@ -27,7 +28,7 @@ export function CamposAtendimento({ valor, onChange }) {
 // Seleção de arquivos que o cliente mandou (fotos, prints, e-mails, PDF).
 export function EscolherAnexos({ arquivos, onChange }) {
   return (
-    <div>
+    <AreaSoltar onArquivos={(fs) => onChange([...arquivos, ...fs])} texto="📥 ou arraste os arquivos para cá">
       <label className="btn" style={{ cursor: 'pointer' }}>📎 Anexar fotos, vídeos ou arquivos do cliente
         <input type="file" multiple hidden accept="image/*,video/*,.pdf,.eml,.msg,.txt,.doc,.docx,.xls,.xlsx"
           onChange={(e) => { onChange([...arquivos, ...e.target.files]); e.target.value = '' }} />
@@ -40,6 +41,6 @@ export function EscolherAnexos({ arquivos, onChange }) {
           ))}
         </div>
       )}
-    </div>
+    </AreaSoltar>
   )
 }
