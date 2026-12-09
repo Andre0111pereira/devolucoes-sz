@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { useApp } from '../contexto.jsx'
 import { Badge, Foto, Fotos, ListaAnexos, Modal, OrigemAtendimento, Reportado, abrirLaudo, mostrarLaudo } from '../componentes.jsx'
-import { completarComunicacao, comunicacoes, concluirAnalise, concluirRecebimento, desfazerAnalise, iniciarAnalise, marcarBoas, registrarRuim, salvarDadosAnalise } from '../lib/api.js'
+import { completarComunicacao, comunicacoes, concluirAnalise, concluirRecebimento, desfazerAnalise, iniciarAnalise, marcarBoas, marcarBoaComDados, registrarRuim, salvarDadosAnalise, salvarRascunhoAnalise } from '../lib/api.js'
 import { ETAPA, aguardandoIds, analiseFechada, diasParado, fmtData, fmtDataHora, fotosDe, parseIds, textoEsperada, totaisPorModelo } from '../lib/regras.js'
 import { avisar, confirmar, guardar } from '../lib/dialogos.js'
 import QuadroLab from './QuadroLab.jsx'
@@ -32,65 +32,114 @@ function CampoPeca({ peca, campo, tipo }) {
   )
 }
 
-function FormRuim({ peca, onClose }) {
+const hora = (iso) => (iso ? new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '')
+
+// Selo da análise em andamento (lista de peças a analisar).
+function Andamento({ peca, total }) {
+  const r = peca.analise_rascunho
+  if (!r) return <span className="muted">—</span>
+  return (
+    <span title={`Salvo em ${fmtDataHora(r.salvo_em)}${r.salvo_por_nome ? ' por ' + r.salvo_por_nome : ''}`}>
+      <span className="badge b-warn">⏸ em andamento · {(r.testes || []).length}/{total}</span>
+      {r.pendencia && <div style={{ fontSize: 12.5, marginTop: 2 }}>{r.pendencia}</div>}
+      <div className="muted" style={{ fontSize: 12 }}>salvo {fmtData(r.salvo_em)} {hora(r.salvo_em)}</div>
+    </span>
+  )
+}
+
+// Ficha de análise da peça: dá para fazer por etapas, salvar e voltar depois sem perder nada.
+function FormAnalise({ peca, onClose }) {
   const { user, dados, recarregar } = useApp()
   const diag = dados.cfg.diag
+  const emAberto = peca.status === 'Recebida'
+  const r = (emAberto && peca.analise_rascunho) || null
+  const base = r || peca
   // Registros antigos (só texto) entram como "outro defeito".
-  const [defeitos, setDefeitos] = useState(() => peca.defeitos?.length ? peca.defeitos.filter((d) => diag.defeitos.includes(d)) : [])
-  const [outro, setOutro] = useState(() => peca.defeitos?.length ? peca.defeitos.filter((d) => !diag.defeitos.includes(d)).join(' · ') : peca.problema || '')
-  const [testes, setTestes] = useState(peca.testes || [])
-  const [causa, setCausa] = useState(peca.causa || '')
-  const [cobertura, setCobertura] = useState(peca.garantia_cobertura || '')
-  const [motivo, setMotivo] = useState(peca.garantia_motivo || '')
-  const [manter, setManter] = useState(fotosDe(peca))
+  const [defeitos, setDefeitos] = useState(() => r ? (r.defeitos || []) : peca.defeitos?.length ? peca.defeitos.filter((d) => diag.defeitos.includes(d)) : [])
+  const [outro, setOutro] = useState(() => r ? (r.outro || '') : peca.defeitos?.length ? peca.defeitos.filter((d) => !diag.defeitos.includes(d)).join(' · ') : peca.problema || '')
+  const [testes, setTestes] = useState(base.testes || [])
+  const [testesEm, setTestesEm] = useState((r && r.testes_em) || {})
+  const [pendencia, setPendencia] = useState((r && r.pendencia) || '')
+  const [causa, setCausa] = useState((r ? r.causa : peca.causa) || '')
+  const [cobertura, setCobertura] = useState((r ? r.cobertura : peca.garantia_cobertura) || '')
+  const [motivo, setMotivo] = useState((r ? r.motivo : peca.garantia_motivo) || '')
+  const [manter, setManter] = useState(r ? (r.fotos || []) : fotosDe(peca))
   const [novas, setNovas] = useState([]) // { arquivo, previa }
-  const [parecer, setParecer] = useState(peca.parecer || '')
-  const [ultimaCom, setUltimaCom] = useState(paraCampo(peca.ultima_comunicacao))
+  const [parecer, setParecer] = useState((r ? r.parecer : peca.parecer) || '')
+  const [ultimaCom, setUltimaCom] = useState(r?.ultimaCom || paraCampo(peca.ultima_comunicacao))
   // Sem data na peça: busca a última comunicação da base do Sitallcom.
   useEffect(() => { if (!peca.ultima_comunicacao) comunicacoes([peca.serial]).then((m) => m[peca.serial] && setUltimaCom((c) => c || paraCampo(m[peca.serial]))) }, [peca.id])
   const [salvando, setSalvando] = useState(false)
   const [erro, setErro] = useState('')
+  const [mudou, setMudou] = useState(false)
   const sugestoes = (campo) => [...new Set(dados.pecas.map((p) => p[campo]).filter(Boolean))].filter((s) => !s.startsWith('Boa –')).sort()
   const total = manter.length + novas.length
-  const alternar = (lista, set, v) => set((l) => (l.includes(v) ? l.filter((x) => x !== v) : [...l, v]))
+  const mexeu = (set) => (v) => { setMudou(true); set(v) }
+  const alternar = (lista, set, v) => { setMudou(true); set((l) => (l.includes(v) ? l.filter((x) => x !== v) : [...l, v])) }
+  const alternarTeste = (t) => {
+    alternar(testes, setTestes, t)
+    setTestesEm((m) => { const n = { ...m }; if (testes.includes(t)) delete n[t]; else n[t] = new Date().toISOString(); return n })
+  }
   const todosDefeitos = [...defeitos, ...(outro.trim() ? [outro.trim()] : [])]
   // Garantia sugerida pela causa e pelo prazo (o laboratório pode trocar).
   const escolherCausa = (c) => {
-    setCausa(c)
+    setMudou(true); setCausa(c)
     if (peca.garantia === 'Fora') { setCobertura('Não coberta'); setMotivo('Fora do prazo de garantia') }
     else if (diag.semGarantia.includes(c)) { setCobertura('Não coberta'); setMotivo(c) }
     else if (c) { setCobertura('Coberta'); setMotivo('') }
   }
+  const rascunho = () => ({ defeitos, outro, testes, testes_em: testesEm, pendencia: pendencia.trim(), causa, cobertura, motivo, fotos: manter, parecer, ultimaCom })
+  const executar = async (f) => {
+    setSalvando(true); setErro('')
+    try { await f(); recarregar(); onClose() } catch (e) { setErro(e.message); setSalvando(false) }
+  }
+  const guardarDepois = () => executar(() => salvarRascunhoAnalise(user, peca, rascunho(), novas.map((n) => n.arquivo)))
+  // Fechar a ficha (✕, Esc ou clique fora) não perde o que foi feito: a peça fica "em andamento".
+  const fechar = () => {
+    if (salvando) return
+    if (emAberto && (mudou || novas.length)) return guardarDepois()
+    onClose()
+  }
 
   return (
-    <Modal titulo={`Peça com defeito · ${peca.serial}`} onClose={onClose} largura={720}>
+    <Modal titulo={`${emAberto ? 'Análise da peça' : 'Peça com defeito'} · ${peca.serial}`} onClose={fechar} largura={760}>
       <p className="muted" style={{ marginTop: -6 }}>Modelo {peca.modelo}{peca.garantia && <> · prazo de garantia: <Badge s={peca.garantia} /></>}</p>
       <div className="alerta info" style={{ marginBottom: 12 }}><div><b>Problema reportado pelo cliente:</b> {peca.problema_reportado || 'não informado'}</div></div>
+      {r && <div className="alerta warn" style={{ marginBottom: 12 }}><div>⏸ <b>Continuando a análise</b> salva em {fmtDataHora(r.salvo_em)}{r.salvo_por_nome ? ` por ${r.salvo_por_nome}` : ''}.</div></div>}
       <div className="grid">
-        <div className="campo"><span>1. Defeito constatado (pode marcar mais de um · vai no laudo)</span>
+        <div className="campo"><span>{emAberto ? '1. Etapas / testes realizados (marque conforme for fazendo)' : '2. Testes realizados'}</span>
+          <div className="etapas">{diag.testes.map((t) => (
+            <label key={t} className={testes.includes(t) ? 'feita' : ''}>
+              <input type="checkbox" checked={testes.includes(t)} onChange={() => alternarTeste(t)} /> {t}
+              {testesEm[t] && <span className="muted" style={{ fontSize: 12 }}>· {hora(testesEm[t])}</span>}
+            </label>
+          ))}</div>
+        </div>
+        {emAberto && (
+          <label className="campo">Pendência / anotação para quando voltar
+            <input type="text" value={pendencia} onChange={(e) => mexeu(setPendencia)(e.target.value)} placeholder="Ex.: sem bateria, colocado para carregar às 10h · falta testar GPS" />
+          </label>
+        )}
+        {emAberto && <div className="separador-ficha">Se a peça tiver defeito</div>}
+        <div className="campo"><span>Defeito constatado (pode marcar mais de um · vai no laudo)</span>
           <div className="chips">{diag.defeitos.map((d) => (
             <button key={d} type="button" className={'btn peq' + (defeitos.includes(d) ? ' perigo' : '')} onClick={() => alternar(defeitos, setDefeitos, d)}>{defeitos.includes(d) ? '✓ ' : ''}{d}</button>
           ))}</div>
-          <input type="text" list="sug-prob" value={outro} onChange={(e) => setOutro(e.target.value)} placeholder="Outro defeito (se não estiver na lista)" style={{ marginTop: 6 }} />
+          <input type="text" list="sug-prob" value={outro} onChange={(e) => mexeu(setOutro)(e.target.value)} placeholder="Outro defeito (se não estiver na lista)" style={{ marginTop: 6 }} />
           <datalist id="sug-prob">{sugestoes('problema').map((s) => <option key={s} value={s} />)}</datalist>
         </div>
-        <div className="campo"><span>2. Testes realizados</span>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 16px' }}>{diag.testes.map((t) => (
-            <label key={t} style={{ display: 'flex', gap: 6, alignItems: 'center', fontWeight: 400 }}><input type="checkbox" checked={testes.includes(t)} onChange={() => alternar(testes, setTestes, t)} /> {t}</label>
-          ))}</div>
-        </div>
         <div className="form-linha">
-          <label className="campo">3. Causa provável
+          <label className="campo">Causa provável
             <select value={causa} onChange={(e) => escolherCausa(e.target.value)}><option value="">Escolha…</option>{diag.causas.map((c) => <option key={c}>{c}</option>)}</select>
           </label>
-          <label className="campo">4. Garantia
-            <select value={cobertura} onChange={(e) => setCobertura(e.target.value)}><option value="">Não avaliada</option><option>Coberta</option><option>Não coberta</option></select>
+          <label className="campo">Garantia
+            <select value={cobertura} onChange={(e) => mexeu(setCobertura)(e.target.value)}><option value="">Não avaliada</option><option>Coberta</option><option>Não coberta</option></select>
           </label>
           {cobertura === 'Não coberta' && <label className="campo">Motivo
-            <input type="text" value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Ex.: dano por umidade" /></label>}
+            <input type="text" value={motivo} onChange={(e) => mexeu(setMotivo)(e.target.value)} placeholder="Ex.: dano por umidade" /></label>}
         </div>
-        <label className="campo">5. Descrição técnica deste equipamento (vai no laudo, na ficha dele)
-          <textarea rows={3} value={parecer} onChange={(e) => setParecer(e.target.value)} placeholder="Ex.: conector com sinais de umidade, trilha da placa rompida próxima ao chip GSM" />
+        <label className="campo">Descrição técnica deste equipamento (vai no laudo, na ficha dele)
+          <textarea rows={3} value={parecer} onChange={(e) => mexeu(setParecer)(e.target.value)} placeholder="Ex.: conector com sinais de umidade, trilha da placa rompida próxima ao chip GSM" />
         </label>
         <div>
           <div style={{ fontWeight: 600, fontSize: 13.5, marginBottom: 6 }}>Fotos ({total})</div>
@@ -99,7 +148,7 @@ function FormRuim({ peca, onClose }) {
               <span key={f} style={{ position: 'relative', display: 'inline-block' }}>
                 <Foto path={f} />
                 <button type="button" className="btn peq" title="Tirar esta foto" style={{ position: 'absolute', top: -6, right: -6, padding: '0 6px' }}
-                  onClick={() => setManter((l) => l.filter((x) => x !== f))}>✕</button>
+                  onClick={() => { setMudou(true); setManter((l) => l.filter((x) => x !== f)) }}>✕</button>
               </span>
             ))}
             {novas.map((n, i) => (
@@ -119,19 +168,22 @@ function FormRuim({ peca, onClose }) {
           </div>
           <div className="muted" style={{ fontSize: 12.5, marginTop: 4 }}>Pode escolher várias de uma vez. Todas vão no laudo, na ficha deste equipamento.</div>
         </div>
-        <label className="campo" style={{ maxWidth: 260 }}>6. Última comunicação
-          <input type="datetime-local" value={ultimaCom} onChange={(e) => setUltimaCom(e.target.value)} />
+        <label className="campo" style={{ maxWidth: 260 }}>Última comunicação
+          <input type="datetime-local" value={ultimaCom} onChange={(e) => mexeu(setUltimaCom)(e.target.value)} />
         </label>
         <div className="muted" style={{ fontSize: 13 }}>O destino da peça (estoque, devolver ao cliente, descarte ou Suntech) é definido depois que o Suporte fechar a tratativa com o cliente.</div>
         {erro && <div className="alerta bad">{erro}</div>}
-        <div><button className="btn primario" disabled={!todosDefeitos.length || salvando} onClick={async () => {
-          setSalvando(true); setErro('')
-          try {
+        <div className="acoes-ficha">
+          {emAberto && <button className="btn laranja" disabled={salvando} onClick={guardarDepois} title="Guarda tudo o que foi feito; a peça fica em andamento e você pode passar para a próxima">⏸ Salvar e continuar depois</button>}
+          {emAberto && <button className="btn ok" disabled={salvando || todosDefeitos.length > 0} title={todosDefeitos.length ? 'Há defeito marcado: tire o defeito ou salve como peça com defeito' : ''}
+            onClick={() => executar(() => marcarBoaComDados(user, peca, { testes, parecer, ultima_comunicacao: deCampo(ultimaCom) }))}>✓ Concluir: sem anomalia</button>}
+          <button className="btn primario" disabled={!todosDefeitos.length || salvando} onClick={() => executar(async () => {
+            const r2 = novas.length ? await salvarRascunhoAnalise(user, peca, rascunho(), novas.map((n) => n.arquivo)) : null
             await registrarRuim(user, peca, { problema: todosDefeitos.join(' · '), defeitos: todosDefeitos, testes, causa, garantia_cobertura: cobertura,
-              garantia_motivo: cobertura === 'Não coberta' ? motivo : '', fotosManter: manter, fotosNovas: novas.map((n) => n.arquivo), parecer, ultima_comunicacao: deCampo(ultimaCom) })
-            recarregar(); onClose()
-          } catch (e) { setErro(e.message); setSalvando(false) }
-        }}>{salvando ? 'Salvando…' : 'Salvar peça com defeito'}</button></div>
+              garantia_motivo: cobertura === 'Não coberta' ? motivo : '', fotosManter: r2 ? r2.fotos : manter, fotosNovas: [], parecer, ultima_comunicacao: deCampo(ultimaCom) })
+          })}>{salvando ? 'Salvando…' : emAberto ? 'Concluir: peça com defeito' : 'Salvar peça com defeito'}</button>
+        </div>
+        {emAberto && <div className="muted" style={{ fontSize: 12.5 }}>Se fechar a ficha sem concluir, o que foi feito fica salvo e a peça aparece como <b>em andamento</b> na lista.</div>}
       </div>
     </Modal>
   )
@@ -277,6 +329,7 @@ export default function Analise() {
             {sel.atendimento_id && <div style={{ marginBottom: 10 }}><OrigemAtendimento pedido={sel} /></div>}
             <div className="chips">
               <span className="chip">A analisar<b>{aAnalisar.length}</b></span>
+              {aAnalisar.some((p) => p.analise_rascunho) && <span className="chip" style={{ background: 'var(--warn-bg)' }}>⏸ Em andamento<b>{aAnalisar.filter((p) => p.analise_rascunho).length}</b></span>}
               <span className="chip">Boas<b>{pecas.filter((p) => p.status === 'Boa').length}</b></span>
               <span className="chip">Ruins<b>{pecas.filter((p) => p.status === 'Ruim').length}</b></span>
               <span className="chip">Não chegaram<b>{naoChegaram.length}</b></span>
@@ -308,11 +361,11 @@ export default function Analise() {
                       <div key={p.id} className="achado-linha">
                         <b className="mono" style={{ fontSize: 17 }}>{realce(p.serial)}</b>
                         <span>{p.modelo}</span>
-                        {p.status === 'Recebida' ? <span className="badge b-info">A analisar</span> : p.status === 'Esperada' ? <span className="badge b-neutro">Não chegou</span> : <Badge s={p.status} />}
+                        {p.status === 'Recebida' ? (p.analise_rascunho ? <span className="badge b-warn">⏸ em andamento</span> : <span className="badge b-info">A analisar</span>) : p.status === 'Esperada' ? <span className="badge b-neutro">Não chegou</span> : <Badge s={p.status} />}
                         <span className="acoes-achado">
                           {p.status === 'Recebida' && <>
                             <button className="btn ok peq" disabled={ocupado} onClick={() => umaBoa(p)}>✓ Sem anomalia</button>
-                            <button className="btn peq perigo" onClick={() => setRuim(p)}>Com defeito…</button>
+                            <button className={'btn peq' + (p.analise_rascunho ? ' laranja' : '')} onClick={() => setRuim(p)}>{p.analise_rascunho ? '▶ Continuar análise' : 'Analisar…'}</button>
                           </>}
                           {p.status === 'Ruim' && <button className="btn peq" onClick={() => setRuim(p)}>Editar / fotos</button>}
                           {(p.status === 'Boa' || p.status === 'Ruim') && <button className="btn peq" onClick={async () => { await desfazerAnalise(user, p); recarregar() }}>Desfazer</button>}
@@ -355,14 +408,15 @@ export default function Analise() {
             {!aAnalisar.length ? <div className="vazio">Todas as peças recebidas já foram analisadas.</div> : (
               <div className="tabela-rolagem">
                 <table>
-                  <thead><tr><th style={{ width: 36 }}></th><th>ID</th><th>Modelo</th><th>Problema reportado</th><th>Garantia</th><th>Última comunicação</th><th></th></tr></thead>
-                  <tbody>{!aAnalisarVis.length && <tr><td colSpan={7} className="vazio">Nenhuma peça a analisar com <b className="mono">{termo}</b> no ID.</td></tr>}
+                  <thead><tr><th style={{ width: 36 }}></th><th>ID</th><th>Modelo</th><th>Problema reportado</th><th>Garantia</th><th>Andamento</th><th>Última comunicação</th><th></th></tr></thead>
+                  <tbody>{!aAnalisarVis.length && <tr><td colSpan={8} className="vazio">Nenhuma peça a analisar com <b className="mono">{termo}</b> no ID.</td></tr>}
                   {aAnalisarVis.map((p) => (
-                    <tr key={p.id} className="clicavel" onClick={() => alternar(p.id)}>
+                    <tr key={p.id} className={'clicavel' + (p.analise_rascunho ? ' em-andamento' : '')} onClick={() => alternar(p.id)}>
                       <td><input type="checkbox" checked={marcadas.has(p.id)} readOnly /></td>
                       <td className="mono">{realce(p.serial)}</td><td>{p.modelo}</td><td><Reportado peca={p} pedido={sel} /></td><td>{p.garantia ? <Badge s={p.garantia} /> : '—'}</td>
+                      <td><Andamento peca={p} total={dados.cfg.diag.testes.length} /></td>
                       <td><CampoPeca peca={p} campo="ultima_comunicacao" tipo="datetime-local" /></td>
-                      <td className="num"><button className="btn peq perigo" onClick={(e) => { e.stopPropagation(); setRuim(p) }}>Com defeito…</button></td>
+                      <td className="num"><button className={'btn peq' + (p.analise_rascunho ? ' laranja' : '')} onClick={(e) => { e.stopPropagation(); setRuim(p) }}>{p.analise_rascunho ? '▶ Continuar' : 'Analisar…'}</button></td>
                     </tr>
                   ))}</tbody>
                 </table>
@@ -395,7 +449,7 @@ export default function Analise() {
           </div>
         </div>
       )}
-      {ruim && <FormRuim peca={ruim} onClose={() => setRuim(null)} />}
+      {ruim && <FormAnalise peca={ruim} onClose={() => setRuim(null)} />}
     </div>
     </>
   )

@@ -162,6 +162,14 @@ input:focus, select:focus, textarea:focus { outline: 2px solid rgba(30,58,95,.25
 .chip { background: var(--muted-bg); border-radius: 10px; padding: 6px 10px; font-size: 13.5px; }
 .chip b { font-family: 'Outfit'; margin-left: 4px; }
 
+/* Ficha de análise por etapas */
+.etapas { display: flex; flex-wrap: wrap; gap: 6px 8px; }
+.etapas label { display: flex; gap: 6px; align-items: center; font-weight: 500; border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; cursor: pointer; background: #fff; }
+.etapas label.feita { background: var(--ok-bg); border-color: #a7e3c7; }
+.separador-ficha { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); border-top: 1px solid var(--line); padding-top: 12px; }
+.acoes-ficha { display: flex; gap: 8px; flex-wrap: wrap; }
+tr.em-andamento td { background: #fffbeb; }
+
 /* Localizar peça (Análise) */
 mark.achado { background: #fde68a; color: inherit; border-radius: 3px; padding: 0 1px; }
 .achado-linha { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: #fffbeb; }

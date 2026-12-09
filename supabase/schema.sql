@@ -626,3 +626,6 @@ alter table public.pendencias_assist add column if not exists retorno_por_nome t
 alter table public.pendencias_assist add column if not exists cobrancas jsonb not null default '[]'::jsonb;
 alter table public.pendencias_assist add column if not exists cobranca_status text;
 alter table public.pendencias_assist add column if not exists cobranca_em timestamptz;
+
+-- ===== Análise por etapas: guarda a análise em andamento de cada peça (para continuar depois) =====
+alter table public.pecas add column if not exists analise_rascunho jsonb;

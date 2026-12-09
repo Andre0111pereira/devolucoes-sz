@@ -653,11 +653,33 @@ export async function marcarBoas(user, pedidoId, pecaIds) {
   await garantirInicioAnalise(user, pedidoId)
   await db.updateMany('pecas', pecaIds, {
     status: 'Boa', problema: null, foto_path: null, fotos: [],
-    analisado_em: agora(), analisado_por_nome: user.nome,
+    analisado_em: agora(), analisado_por_nome: user.nome, analise_rascunho: null,
   })
   await completarComunicacao(await db.list('pecas', { id: pecaIds }))
   await recalcularPedido(pedidoId)
   await auditar(user, `Marcou ${pecaIds.length} peça(s) como boas`, 'pedido', pedidoId, { pecas: pecaIds })
+}
+
+// Análise em andamento (feita por etapas): guarda o que já foi feito na peça para continuar depois,
+// sem perder nada. A peça continua "Recebida" até ser concluída como boa ou com defeito.
+export async function salvarRascunhoAnalise(user, peca, rascunho, fotosNovas = []) {
+  if (peca.pedido_id) await garantirInicioAnalise(user, peca.pedido_id)
+  const fotos = [...(rascunho.fotos || [])]
+  let i = 0
+  for (const f of fotosNovas) {
+    const blob = await reduzirImagem(f)
+    fotos.push(await db.upload(`fotos/${peca.pedido_id}/${peca.serial}-${Date.now()}-${i++}.jpg`, blob, 'image/jpeg'))
+  }
+  const r = { ...rascunho, fotos, salvo_em: agora(), salvo_por_nome: user.nome }
+  await db.update('pecas', peca.id, { analise_rascunho: r })
+  await auditar(user, `Salvou a análise em andamento de ${peca.serial}`, 'peca', peca.id, { etapas: (r.testes || []).length, pendencia: r.pendencia || '' })
+  return r
+}
+
+// Concluir uma peça como boa a partir da ficha de análise (guarda os testes feitos e a descrição).
+export async function marcarBoaComDados(user, peca, { testes = [], parecer, ultima_comunicacao }) {
+  await marcarBoas(user, peca.pedido_id, [peca.id])
+  await db.update('pecas', peca.id, { testes, defeitos: [], parecer: parecer?.trim() || null, ...(ultima_comunicacao ? { ultima_comunicacao } : {}) })
 }
 
 // Dados da análise que vão no laudo: última comunicação do equipamento e observação técnica.
@@ -681,7 +703,7 @@ export async function registrarRuim(user, peca, { problema, defeitos = [], teste
   }
   await db.update('pecas', peca.id, { status: 'Ruim', problema, fotos, foto_path: fotos[0] || null, analisado_em: agora(), analisado_por_nome: user.nome,
     parecer: parecer?.trim() || null, ultima_comunicacao: ultima_comunicacao || peca.ultima_comunicacao || await comunicacaoDe(peca.serial),
-    defeitos, testes, causa: causa || null, garantia_cobertura: garantia_cobertura || null, garantia_motivo: garantia_motivo?.trim() || null })
+    defeitos, testes, causa: causa || null, garantia_cobertura: garantia_cobertura || null, garantia_motivo: garantia_motivo?.trim() || null, analise_rascunho: null })
   await recalcularPedido(peca.pedido_id)
   await auditar(user, `Registrou ${peca.serial} como ruim`, 'peca', peca.id, { problema, causa, garantia_cobertura, fotos: fotos.length })
 }
