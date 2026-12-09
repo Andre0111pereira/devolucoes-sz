@@ -162,6 +162,11 @@ input:focus, select:focus, textarea:focus { outline: 2px solid rgba(30,58,95,.25
 .chip { background: var(--muted-bg); border-radius: 10px; padding: 6px 10px; font-size: 13.5px; }
 .chip b { font-family: 'Outfit'; margin-left: 4px; }
 
+/* Localizar peça (Análise) */
+mark.achado { background: #fde68a; color: inherit; border-radius: 3px; padding: 0 1px; }
+.achado-linha { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: #fffbeb; }
+.achado-linha .acoes-achado { margin-left: auto; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+
 /* Bipagem */
 .bip-input { font-size: 26px !important; padding: 14px 16px !important; font-family: ui-monospace, Consolas, monospace; letter-spacing: 1px; }
 .resultado { border-radius: 14px; padding: 18px 20px; margin-top: 14px; border: 2px solid; }

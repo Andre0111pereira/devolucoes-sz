@@ -152,7 +152,22 @@ export default function Analise() {
   const analisadas = pecas.filter((p) => p.status === 'Boa' || p.status === 'Ruim')
   const naoChegaram = pecas.filter((p) => p.status === 'Esperada')
 
-  const escolher = (id) => { setSelId(id); guardar.set('sz_analise_pedido', id); setMarcadas(new Set()) }
+  // Localizar uma peça pelo ID (inteiro ou só o final), sem precisar do Ctrl+F.
+  const [busca, setBusca] = useState('')
+  const termo = busca.replace(/\D/g, '')
+  const casa = (p) => !termo || p.serial.includes(termo)
+  const aAnalisarVis = aAnalisar.filter(casa)
+  const analisadasVis = analisadas.filter(casa)
+  const achadas = termo ? pecas.filter(casa) : []
+  const emOutroPedido = termo.length >= 7 && !achadas.length ? dados.pecas.find((p) => p.serial === termo && p.pedido_id !== sel?.id) : null
+  const pedidoDe = (id) => dados.pedidos.find((x) => x.id === id)
+  const realce = (serial) => {
+    const i = termo ? serial.indexOf(termo) : -1
+    return i < 0 ? serial : <>{serial.slice(0, i)}<mark className="achado">{serial.slice(i, i + termo.length)}</mark>{serial.slice(i + termo.length)}</>
+  }
+  const umaBoa = async (p) => { setOcupado(true); await marcarBoas(user, sel.id, [p.id]); setBusca(''); recarregar(); setOcupado(false) }
+
+  const escolher = (id) => { setSelId(id); guardar.set('sz_analise_pedido', id); setMarcadas(new Set()); setBusca('') }
   const alternar = (id) => setMarcadas((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
   const marcadasValidas = aAnalisar.filter((p) => marcadas.has(p.id)).map((p) => p.id)
   // Peças do pedido sem última comunicação (recebidas antes da integração com a base): completa ao abrir.
@@ -269,9 +284,51 @@ export default function Analise() {
             </div>
           </div>
 
+          <div className="card localizar">
+            <label className="campo" style={{ fontSize: 14 }}>🔎 Localizar peça neste pedido
+              <div style={{ display: 'flex', gap: 8 }}>
+                <input type="text" inputMode="numeric" value={busca} onChange={(e) => setBusca(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Escape') setBusca('') }}
+                  placeholder="Digite ou bipe o ID (pode ser só o final, ex.: 3914)" aria-label="Localizar peça pelo ID" />
+                {busca && <button type="button" className="btn" onClick={() => setBusca('')}>Limpar</button>}
+              </div>
+            </label>
+            {termo && (
+              <div style={{ marginTop: 10 }}>
+                {!achadas.length ? (
+                  <div className="alerta warn"><div>
+                    Nenhuma peça deste pedido tem <b className="mono">{termo}</b> no ID.
+                    {emOutroPedido && <> Esse ID está no pedido <b className="mono">{pedidoDe(emOutroPedido.pedido_id)?.numero || '—'}</b> ({pedidoDe(emOutroPedido.pedido_id)?.cliente || ''}).</>}
+                  </div></div>
+                ) : achadas.length > 6 ? (
+                  <div className="muted" style={{ fontSize: 13.5 }}>{achadas.length} peças com <b className="mono">{termo}</b> no ID — as listas abaixo mostram só elas. Digite mais números para achar uma só.</div>
+                ) : (
+                  <div className="grid" style={{ gap: 8 }}>
+                    {achadas.map((p) => (
+                      <div key={p.id} className="achado-linha">
+                        <b className="mono" style={{ fontSize: 17 }}>{realce(p.serial)}</b>
+                        <span>{p.modelo}</span>
+                        {p.status === 'Recebida' ? <span className="badge b-info">A analisar</span> : p.status === 'Esperada' ? <span className="badge b-neutro">Não chegou</span> : <Badge s={p.status} />}
+                        <span className="acoes-achado">
+                          {p.status === 'Recebida' && <>
+                            <button className="btn ok peq" disabled={ocupado} onClick={() => umaBoa(p)}>✓ Sem anomalia</button>
+                            <button className="btn peq perigo" onClick={() => setRuim(p)}>Com defeito…</button>
+                          </>}
+                          {p.status === 'Ruim' && <button className="btn peq" onClick={() => setRuim(p)}>Editar / fotos</button>}
+                          {(p.status === 'Boa' || p.status === 'Ruim') && <button className="btn peq" onClick={async () => { await desfazerAnalise(user, p); recarregar() }}>Desfazer</button>}
+                          {p.status === 'Esperada' && <span className="muted" style={{ fontSize: 13 }}>não foi bipada no recebimento</span>}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
           <div className="card">
             <div className="linha-titulo">
-              <h2>Peças a analisar <small>· {aAnalisar.length}</small></h2>
+              <h2>Peças a analisar <small>· {termo ? `${aAnalisarVis.length} de ${aAnalisar.length} (filtrando por ${termo})` : aAnalisar.length}</small></h2>
               <div className="dir">
                 <button className="btn" onClick={() => setMarcadas(new Set(marcadasValidas.length === aAnalisar.length ? [] : aAnalisar.map((p) => p.id)))}>
                   {marcadasValidas.length === aAnalisar.length && aAnalisar.length ? 'Desmarcar todas' : 'Selecionar todas'}
@@ -299,10 +356,11 @@ export default function Analise() {
               <div className="tabela-rolagem">
                 <table>
                   <thead><tr><th style={{ width: 36 }}></th><th>ID</th><th>Modelo</th><th>Problema reportado</th><th>Garantia</th><th>Última comunicação</th><th></th></tr></thead>
-                  <tbody>{aAnalisar.map((p) => (
+                  <tbody>{!aAnalisarVis.length && <tr><td colSpan={7} className="vazio">Nenhuma peça a analisar com <b className="mono">{termo}</b> no ID.</td></tr>}
+                  {aAnalisarVis.map((p) => (
                     <tr key={p.id} className="clicavel" onClick={() => alternar(p.id)}>
                       <td><input type="checkbox" checked={marcadas.has(p.id)} readOnly /></td>
-                      <td className="mono">{p.serial}</td><td>{p.modelo}</td><td><Reportado peca={p} pedido={sel} /></td><td>{p.garantia ? <Badge s={p.garantia} /> : '—'}</td>
+                      <td className="mono">{realce(p.serial)}</td><td>{p.modelo}</td><td><Reportado peca={p} pedido={sel} /></td><td>{p.garantia ? <Badge s={p.garantia} /> : '—'}</td>
                       <td><CampoPeca peca={p} campo="ultima_comunicacao" tipo="datetime-local" /></td>
                       <td className="num"><button className="btn peq perigo" onClick={(e) => { e.stopPropagation(); setRuim(p) }}>Com defeito…</button></td>
                     </tr>
@@ -313,14 +371,15 @@ export default function Analise() {
           </div>
 
           <div className="card">
-            <h2 style={{ marginBottom: 10 }}>Analisadas <small>· {analisadas.length}</small></h2>
+            <h2 style={{ marginBottom: 10 }}>Analisadas <small>· {termo ? `${analisadasVis.length} de ${analisadas.length}` : analisadas.length}</small></h2>
             {!analisadas.length ? <div className="vazio">Nada analisado ainda.</div> : (
               <div className="tabela-rolagem">
                 <table>
                   <thead><tr><th>ID</th><th>Modelo</th><th>Resultado</th><th>Problema reportado</th><th>Problema identificado</th><th>Última comunicação</th><th>Descrição técnica (vai no laudo)</th><th>Fotos</th><th></th></tr></thead>
-                  <tbody>{analisadas.map((p) => (
+                  <tbody>{termo && !analisadasVis.length && <tr><td colSpan={9} className="vazio">Nenhuma peça analisada com <b className="mono">{termo}</b> no ID.</td></tr>}
+                  {analisadasVis.map((p) => (
                     <tr key={p.id}>
-                      <td className="mono">{p.serial}</td><td>{p.modelo}</td><td><Badge s={p.status} /></td><td><Reportado peca={p} pedido={sel} /></td><td>{p.problema || '—'}</td>
+                      <td className="mono">{realce(p.serial)}</td><td>{p.modelo}</td><td><Badge s={p.status} /></td><td><Reportado peca={p} pedido={sel} /></td><td>{p.problema || '—'}</td>
                       <td><CampoPeca peca={p} campo="ultima_comunicacao" tipo="datetime-local" /></td>
                       <td><CampoPeca peca={p} campo="parecer" tipo="text" /></td>
                       <td><Fotos peca={p} /></td>
