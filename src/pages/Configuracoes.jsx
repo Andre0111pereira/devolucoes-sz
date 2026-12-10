@@ -60,17 +60,8 @@ export default function Configuracoes() {
             <label className="campo">E-mail(s) do Suporte para alertas (separe por vírgula)
               <input type="text" value={cfg.email_suporte} onChange={(e) => setCfg({ ...cfg, email_suporte: e.target.value })} placeholder="suporte@empresa.com.br" />
             </label>
-            <div className="separador-ficha">E-mail do Resultado de Análise</div>
-            <label className="campo">Destinatários (separe por vírgula ou um por linha)
-              <textarea rows={3} value={cfg.email_resultado || ''} onChange={(e) => setCfg({ ...cfg, email_resultado: e.target.value })} placeholder="logistica@empresa.com.br, suporte@empresa.com.br" />
-            </label>
-            <label className="campo" style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <input type="checkbox" checked={!!cfg.email_resultado_auto} onChange={(e) => setCfg({ ...cfg, email_resultado_auto: e.target.checked })} />
-              Enviar sozinho quando o Laboratório concluir a análise
-            </label>
-            <div className="muted" style={{ fontSize: 12.5, marginTop: -6 }}>Vai com o quadro do resultado (bons e não aprovados por modelo), a planilha com cada ID e o laudo em PDF. Dá para ver e reenviar no pedido, em 📧 E-mail do resultado.</div>
             {msg && <div className="alerta ok">{msg}</div>}
-            <div><button className="btn primario" onClick={async () => { await salvarConfig(user, { ...cfg, email_resultado: (cfg.email_resultado || '').split(/[\n,;]+/).map((s) => s.trim()).filter(Boolean).join(', '), email_resultado_auto: cfg.email_resultado_auto ? '1' : '' }); setMsg('Configurações salvas.'); recarregar(); carregarAudit() }}>Salvar</button></div>
+            <div><button className="btn primario" onClick={async () => { await salvarConfig(user, cfg); setMsg('Configurações salvas.'); recarregar(); carregarAudit() }}>Salvar</button></div>
           </div>
         </div>
 

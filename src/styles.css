@@ -305,3 +305,4 @@ mark.achado { background: #fde68a; color: inherit; border-radius: 3px; padding: 
 @media (prefers-reduced-motion: reduce) { .tv2 *, .tv2 { animation: none !important; } }
 @media (max-width: 1300px) { .tv2-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } .tv2-colunas { grid-template-columns: repeat(3, minmax(0, 1fr)); } .tv2 { height: auto; min-height: 100vh; overflow: auto; } }
 @media (max-width: 760px) { .tv2-kpis, .tv2-colunas { grid-template-columns: 1fr 1fr; } .tv2-titulo h1 { font-size: 20px; } }
+

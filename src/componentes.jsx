@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { useApp } from './contexto.jsx'
-import { interacoesDoAtendimento, urlArquivo, listar, adicionarAnexos, atualizarAtendimento, desfazerAnalise, enviarResultadoAnalise, gerarLaudo, laudoAtualizado, laudoInterno, montarEmailResultado, reabrirAnalise, removerAnexo, voltarParaTratativa } from './lib/api.js'
+import { interacoesDoAtendimento, urlArquivo, listar, adicionarAnexos, atualizarAtendimento, desfazerAnalise, gerarLaudo, laudoAtualizado, laudoInterno, montarEmailResultado, reabrirAnalise, removerAnexo, voltarParaTratativa } from './lib/api.js'
 import { aguardandoIds, analiseFechada, atendimentoVazio, diasParado, fmtData, fmtDataHora, fotosDe, textoEsperada, totaisPorModelo } from './lib/regras.js'
 import { CamposAtendimento, EscolherAnexos } from './atendimento.jsx'
 import { backend } from './lib/backend.js'
@@ -163,6 +163,7 @@ export function VisualizadorLaudo() {
   const { user, recarregar } = useApp()
   const [pedido, setPedido] = useState(null) // { path?, blob?, nome, pedidoId? }
   const [versao, setVersao] = useState('cliente') // cliente = laudo guardado, sem destinação; interna = com destinação
+  const [email, setEmail] = useState(false)
   const [arq, setArq] = useState(null) // { blob, previa, link }
   const [erro, setErro] = useState('')
   const online = backend.modo === 'online'
@@ -228,12 +229,14 @@ export function VisualizadorLaudo() {
           <div className="chips" style={{ marginBottom: 10 }}>
             <button className="btn laranja" onClick={() => baixarArquivo(arquivo, arq.blob)}>⬇ Baixar PDF</button>
             {arq.link && <a className="btn" href={arq.link} target="_blank" rel="noreferrer">Abrir em nova aba</a>}
+            {pedido.pedidoId && <button className="btn primario" onClick={() => setEmail(true)}>📧 E-mail do resultado</button>}
           </div>
           {arq.previa
             ? <iframe title="Laudo" src={arq.previa} style={{ width: '100%', height: '72vh', border: '1px solid var(--line)', borderRadius: 8 }} />
             : <div className="alerta info">A versão interna não fica guardada no sistema: use <b>Baixar PDF</b> para abrir.</div>}
         </>
       )}
+      {email && <EmailResultado pedido={{ id: pedido.pedidoId, numero: pedido.nome }} onClose={() => setEmail(false)} />}
     </Modal>
   )
 }
@@ -340,39 +343,82 @@ function DadosAtendimento({ pedido }) {
   )
 }
 
-// Prévia e (re)envio do e-mail "Resultado de Análise" de um pedido.
+// E-mail "Resultado de Análise" pronto para colar no Outlook (Responder a todos no e-mail da Logística).
+async function copiarHtml(html, texto, previa) {
+  try {
+    await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([texto], { type: 'text/plain' }) })])
+    return true
+  } catch {
+    // sem acesso direto à área de transferência: seleciona a prévia (isolada dos estilos do sistema) e copia
+    const doc = previa?.contentDocument
+    if (doc?.body) {
+      const sel = doc.getSelection(), r = doc.createRange()
+      r.selectNodeContents(doc.body); sel.removeAllRanges(); sel.addRange(r)
+      let ok = false
+      try { ok = doc.execCommand('copy') } catch { ok = false }
+      sel.removeAllRanges()
+      if (ok) return true
+    }
+    return copiarSelecionando(html, true)
+  }
+}
+function copiarSelecionando(conteudo, rico) {
+  const sel = window.getSelection()
+  let ok = false
+  if (rico) {
+    // Cópia escondida dentro de um "shadow root": os estilos do sistema não chegam nela,
+    // então só vai para o Outlook o que o próprio e-mail define.
+    const host = document.createElement('div')
+    host.style.cssText = 'position:fixed;left:-10000px;top:0;all:initial'
+    document.body.appendChild(host)
+    const raiz = host.attachShadow({ mode: 'open' })
+    const d = document.createElement('div')
+    d.style.cssText = 'font-family:Arial,sans-serif;color:#1a1a1a'
+    d.innerHTML = conteudo
+    raiz.appendChild(d)
+    const r = document.createRange(); r.selectNodeContents(d); sel.removeAllRanges(); sel.addRange(r)
+    try { ok = document.execCommand('copy') } catch { ok = false }
+    sel.removeAllRanges(); host.remove()
+    return ok
+  }
+  const t = document.createElement('textarea')
+  t.style.cssText = 'position:fixed;left:-10000px;top:0;opacity:0'
+  t.value = conteudo
+  document.body.appendChild(t); t.select()
+  try { ok = document.execCommand('copy') } catch { ok = false }
+  sel.removeAllRanges(); t.remove()
+  return ok
+}
+
 export function EmailResultado({ pedido, onClose }) {
-  const { user, recarregar } = useApp()
   const [m, setM] = useState(null)
   const [erro, setErro] = useState('')
-  const [enviando, setEnviando] = useState(false)
-  const [res, setRes] = useState(null)
+  const [copiado, setCopiado] = useState('')
+  const previa = React.useRef(null)
   useEffect(() => { montarEmailResultado(pedido.id).then(setM).catch((e) => setErro(e.message)) }, [pedido.id])
-  const enviado = pedido.resultado_email_em
+  const copiar = async (oque) => {
+    const ok = oque === 'assunto' ? await navigator.clipboard.writeText(m.assunto).then(() => true, () => copiarSelecionando(m.assunto, false)) : await copiarHtml(m.html, m.texto, previa.current)
+    setCopiado(ok ? oque : 'erro')
+    setTimeout(() => setCopiado(''), 4000)
+  }
   return (
     <Modal titulo={`E-mail do resultado · ${pedido.numero}`} onClose={onClose} largura={760}>
-      {enviado && <div className="alerta ok" style={{ marginBottom: 10 }}><div>📧 Enviado em <b>{fmtDataHora(enviado)}</b> para {pedido.resultado_email_para}.</div></div>}
-      {!enviado && pedido.resultado_email_erro && <div className="alerta bad" style={{ marginBottom: 10 }}><div>O último envio falhou: {pedido.resultado_email_erro}</div></div>}
-      {res && <div className={'alerta ' + (res.ok ? 'ok' : 'bad')} style={{ marginBottom: 10 }}><div>{res.ok ? (res.demo ? 'Modo de teste: o e-mail foi montado, mas não sai de verdade.' : `E-mail enviado para ${res.para}.`) : `Não foi enviado: ${res.motivo}`}</div></div>}
+      <div className="alerta info" style={{ marginBottom: 10, display: 'block' }}>
+        <b>Como enviar:</b> no Outlook, abra o e-mail da Logística deste pedido e clique em <b>Responder a todos</b>.
+        Clique em <b>📋 Copiar e-mail</b> aqui e cole no Outlook (<b>Ctrl+V</b>). Depois anexe a planilha e o laudo (botões abaixo) e envie.
+      </div>
+      {copiado && <div className={'alerta ' + (copiado === 'erro' ? 'bad' : 'ok')} style={{ marginBottom: 10 }}><div>{copiado === 'erro' ? 'Não consegui copiar. Selecione a prévia (Ctrl+A dentro dela) e copie com Ctrl+C.' : copiado === 'assunto' ? 'Assunto copiado.' : 'E-mail copiado. Agora é só colar no Outlook com Ctrl+V.'}</div></div>}
       {erro && <div className="alerta bad">{erro}</div>}
       {!m && !erro && <div className="vazio">Montando o e-mail…</div>}
       {m && (
         <>
-          <div className="grid" style={{ gap: 4, marginBottom: 10, fontSize: 14 }}>
-            <div><b>Para:</b> {m.para || <span style={{ color: 'var(--bad)' }}>nenhum destinatário (Configurações › E-mail do Resultado de Análise)</span>}</div>
-            <div><b>Assunto:</b> {m.assunto}</div>
-            <div><b>Anexos:</b> {m.anexos.map((x) => x.nome).join(' · ')}</div>
-          </div>
-          <iframe title="Prévia do e-mail" srcDoc={m.html} style={{ width: '100%', height: 460, border: '1px solid var(--line)', borderRadius: 12, background: '#fff' }} />
-          <div style={{ marginTop: 12, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <button className="btn primario" disabled={enviando || !m.para} onClick={async () => {
-              if (enviado && !await confirmar(`Este resultado já foi enviado em ${fmtDataHora(enviado)}. Enviar de novo?`)) return
-              setEnviando(true)
-              try { setRes(await enviarResultadoAnalise(user, pedido.id)); recarregar() } catch (e) { setRes({ ok: false, motivo: e.message }) }
-              setEnviando(false)
-            }}>{enviando ? 'Enviando…' : enviado ? '📧 Reenviar' : '📧 Enviar agora'}</button>
+          <div style={{ marginBottom: 10, fontSize: 14 }}><b>Assunto sugerido:</b> {m.assunto}</div>
+          <div style={{ marginBottom: 10, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button className="btn primario" onClick={() => copiar('email')}>📋 Copiar e-mail</button>
+            <button className="btn" onClick={() => copiar('assunto')}>Copiar assunto</button>
             {m.anexos.map((x) => <button key={x.nome} className="btn" onClick={() => baixarArquivo(x.nome, x.blob)}>⬇ {x.nome}</button>)}
           </div>
+          <iframe ref={previa} title="Prévia do e-mail" srcDoc={m.html} style={{ width: '100%', height: 480, border: '1px solid var(--line)', borderRadius: 12, background: '#fff' }} />
         </>
       )}
     </Modal>
@@ -411,9 +457,7 @@ export function DetalhePedido({ pedido, onClose }) {
           <button className="btn laranja" onClick={async () => { const b = await gerarLaudo(user, atual.id); recarregar(); mostrarLaudo(b, atual.numero, atual.id) }}>Gerar laudo (PDF)</button>
         )}
         {analiseFechada(atual) && (
-          <button className="btn" title={atual.resultado_email_em ? `Enviado em ${fmtDataHora(atual.resultado_email_em)}` : 'Ver e enviar o e-mail do resultado'} onClick={() => setVerEmail(true)}>
-            📧 E-mail do resultado {atual.resultado_email_em ? <span className="badge b-ok">enviado</span> : atual.resultado_email_erro ? <span className="badge b-bad">falhou</span> : null}
-          </button>
+          <button className="btn" title="E-mail do resultado pronto para colar no Outlook, com a planilha e o laudo" onClick={() => setVerEmail(true)}>📧 E-mail do resultado</button>
         )}
         {atual.status === 'Análise concluída' && podeEditar && (
           <button className="btn" onClick={async () => { if (await confirmar('Reabrir a análise deste pedido?')) { await reabrirAnalise(user, atual.id); recarregar() } }}>Reabrir análise</button>
