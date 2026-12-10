@@ -145,6 +145,24 @@ function FocoLote({ lote, pecas, onTrocar }) {
   )
 }
 
+// Guia rápido do recebimento (3 passos). Dá para esconder; a escolha fica guardada neste computador.
+function GuiaRecebimento() {
+  const ler = () => { try { return localStorage.getItem('sz_guia_bipagem') !== 'oculto' } catch { return true } }
+  const [aberto, setAberto] = useState(ler)
+  const mudar = (v) => { setAberto(v); try { localStorage.setItem('sz_guia_bipagem', v ? 'aberto' : 'oculto') } catch { /* sem armazenamento */ } }
+  if (!aberto) return <button type="button" className="btn peq" style={{ marginBottom: 10 }} onClick={() => mudar(true)}>❔ Como receber</button>
+  return (
+    <div className="guia-receber">
+      <div className="guia-topo"><b>Como receber</b><button type="button" className="btn peq" onClick={() => mudar(false)}>Esconder</button></div>
+      <ol>
+        <li><span className="n">1</span><div><b>Bipe cada peça da caixa</b>, uma por vez.<br /><span className="cor ok">✓ Verde</span> = entrou no pedido. Pode seguir.</div></li>
+        <li><span className="n">2</span><div><span className="cor perg">? Pergunta</span> = clique no pedido certo.<br /><span className="cor bad">✕ Vermelho</span> = separe a peça (o Suporte é avisado).</div></li>
+        <li><span className="n">3</span><div><b>Acabou a caixa? Pronto.</b> O Laboratório já foi avisado.<br />Se aparecer o botão <span className="cor ok">✓ Concluir recebimento</span>, clique nele.<br /><span className="muted">Caixa sem pedido nenhum: use <b>＋ Receber sem pedido</b>, ao lado.</span></div></li>
+      </ol>
+    </div>
+  )
+}
+
 export default function Bipagem({ irPara }) {
   const { user, dados, recarregar } = useApp()
   const [valor, setValor] = useState('')
@@ -256,9 +274,8 @@ export default function Bipagem({ irPara }) {
           </div>
         )}
         <div className="card">
-          <h2>Bipagem e recebimento</h2>
-          <p className="muted" style={{ marginTop: 0 }}>Bipe as peças que chegaram. O pedido é reconhecido automaticamente na primeira peça.
-            {ehRecebimento && <> As peças bipadas aqui já dão entrada no pedido e o <b>Laboratório é avisado</b> para retirar.</>}</p>
+          <h2 style={{ marginBottom: 10 }}>Bipagem e recebimento</h2>
+          <GuiaRecebimento />
           {pendentes > 0 && <div className="muted" style={{ marginBottom: 6 }}>Gravando… {pendentes} leitura(s) na fila</div>}
           <form onSubmit={enviar}>
             <input ref={inp} type="text" className="bip-input" value={valor} onChange={(e) => setValor(e.target.value)}
