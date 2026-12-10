@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { useApp } from './contexto.jsx'
-import { interacoesDoAtendimento, urlArquivo, listar, adicionarAnexos, atualizarAtendimento, desfazerAnalise, gerarLaudo, laudoAtualizado, laudoInterno, reabrirAnalise, removerAnexo, voltarParaTratativa } from './lib/api.js'
+import { interacoesDoAtendimento, urlArquivo, listar, adicionarAnexos, atualizarAtendimento, desfazerAnalise, enviarResultadoAnalise, gerarLaudo, laudoAtualizado, laudoInterno, montarEmailResultado, reabrirAnalise, removerAnexo, voltarParaTratativa } from './lib/api.js'
 import { aguardandoIds, analiseFechada, atendimentoVazio, diasParado, fmtData, fmtDataHora, fotosDe, textoEsperada, totaisPorModelo } from './lib/regras.js'
 import { CamposAtendimento, EscolherAnexos } from './atendimento.jsx'
 import { backend } from './lib/backend.js'
@@ -340,13 +340,54 @@ function DadosAtendimento({ pedido }) {
   )
 }
 
+// Prévia e (re)envio do e-mail "Resultado de Análise" de um pedido.
+export function EmailResultado({ pedido, onClose }) {
+  const { user, recarregar } = useApp()
+  const [m, setM] = useState(null)
+  const [erro, setErro] = useState('')
+  const [enviando, setEnviando] = useState(false)
+  const [res, setRes] = useState(null)
+  useEffect(() => { montarEmailResultado(pedido.id).then(setM).catch((e) => setErro(e.message)) }, [pedido.id])
+  const enviado = pedido.resultado_email_em
+  return (
+    <Modal titulo={`E-mail do resultado · ${pedido.numero}`} onClose={onClose} largura={760}>
+      {enviado && <div className="alerta ok" style={{ marginBottom: 10 }}><div>📧 Enviado em <b>{fmtDataHora(enviado)}</b> para {pedido.resultado_email_para}.</div></div>}
+      {!enviado && pedido.resultado_email_erro && <div className="alerta bad" style={{ marginBottom: 10 }}><div>O último envio falhou: {pedido.resultado_email_erro}</div></div>}
+      {res && <div className={'alerta ' + (res.ok ? 'ok' : 'bad')} style={{ marginBottom: 10 }}><div>{res.ok ? (res.demo ? 'Modo de teste: o e-mail foi montado, mas não sai de verdade.' : `E-mail enviado para ${res.para}.`) : `Não foi enviado: ${res.motivo}`}</div></div>}
+      {erro && <div className="alerta bad">{erro}</div>}
+      {!m && !erro && <div className="vazio">Montando o e-mail…</div>}
+      {m && (
+        <>
+          <div className="grid" style={{ gap: 4, marginBottom: 10, fontSize: 14 }}>
+            <div><b>Para:</b> {m.para || <span style={{ color: 'var(--bad)' }}>nenhum destinatário (Configurações › E-mail do Resultado de Análise)</span>}</div>
+            <div><b>Assunto:</b> {m.assunto}</div>
+            <div><b>Anexos:</b> {m.anexos.map((x) => x.nome).join(' · ')}</div>
+          </div>
+          <iframe title="Prévia do e-mail" srcDoc={m.html} style={{ width: '100%', height: 460, border: '1px solid var(--line)', borderRadius: 12, background: '#fff' }} />
+          <div style={{ marginTop: 12, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button className="btn primario" disabled={enviando || !m.para} onClick={async () => {
+              if (enviado && !await confirmar(`Este resultado já foi enviado em ${fmtDataHora(enviado)}. Enviar de novo?`)) return
+              setEnviando(true)
+              try { setRes(await enviarResultadoAnalise(user, pedido.id)); recarregar() } catch (e) { setRes({ ok: false, motivo: e.message }) }
+              setEnviando(false)
+            }}>{enviando ? 'Enviando…' : enviado ? '📧 Reenviar' : '📧 Enviar agora'}</button>
+            {m.anexos.map((x) => <button key={x.nome} className="btn" onClick={() => baixarArquivo(x.nome, x.blob)}>⬇ {x.nome}</button>)}
+          </div>
+        </>
+      )}
+    </Modal>
+  )
+}
+
 export function DetalhePedido({ pedido, onClose }) {
   const { dados, user, recarregar } = useApp()
   const pecas = dados.pecas.filter((p) => p.pedido_id === pedido.id).sort((a, b) => a.serial.localeCompare(b.serial))
   const atual = dados.pedidos.find((p) => p.id === pedido.id) || pedido
   const podeEditar = user.perfil !== 'suporte'
+  const [verEmail, setVerEmail] = useState(false)
   return (
     <Modal titulo={`${atual.numero} · ${atual.cliente}`} onClose={onClose}>
+      {verEmail && <EmailResultado pedido={atual} onClose={() => setVerEmail(false)} />}
       <div className="chips" style={{ marginBottom: 12 }}>
         <Badge s={atual.status} />
         <span className="chip">{atual.tipo === 'DEV' ? 'Devolução' : 'Assistência'}</span>
@@ -368,6 +409,11 @@ export function DetalhePedido({ pedido, onClose }) {
         {atual.laudo_path && podeEditar && <button className="btn" title="Gera o laudo de novo com os dados atuais" onClick={async () => { const b = await gerarLaudo(user, atual.id); recarregar(); mostrarLaudo(b, atual.numero, atual.id) }}>Atualizar laudo</button>}
         {analiseFechada(atual) && !atual.laudo_path && (
           <button className="btn laranja" onClick={async () => { const b = await gerarLaudo(user, atual.id); recarregar(); mostrarLaudo(b, atual.numero, atual.id) }}>Gerar laudo (PDF)</button>
+        )}
+        {analiseFechada(atual) && (
+          <button className="btn" title={atual.resultado_email_em ? `Enviado em ${fmtDataHora(atual.resultado_email_em)}` : 'Ver e enviar o e-mail do resultado'} onClick={() => setVerEmail(true)}>
+            📧 E-mail do resultado {atual.resultado_email_em ? <span className="badge b-ok">enviado</span> : atual.resultado_email_erro ? <span className="badge b-bad">falhou</span> : null}
+          </button>
         )}
         {atual.status === 'Análise concluída' && podeEditar && (
           <button className="btn" onClick={async () => { if (await confirmar('Reabrir a análise deste pedido?')) { await reabrirAnalise(user, atual.id); recarregar() } }}>Reabrir análise</button>

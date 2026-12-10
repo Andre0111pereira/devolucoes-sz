@@ -629,3 +629,8 @@ alter table public.pendencias_assist add column if not exists cobranca_em timest
 
 -- ===== Análise por etapas: guarda a análise em andamento de cada peça (para continuar depois) =====
 alter table public.pecas add column if not exists analise_rascunho jsonb;
+
+-- E-mail "Resultado de Análise" enviado ao concluir a análise
+alter table public.pedidos add column if not exists resultado_email_em timestamptz;
+alter table public.pedidos add column if not exists resultado_email_para text;
+alter table public.pedidos add column if not exists resultado_email_erro text;

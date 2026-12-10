@@ -164,6 +164,7 @@ export function backendOnline() {
       return null
     },
     async notify(assunto, mensagem) { console.info('[teste online] aviso ao Suporte:', assunto, '\n', mensagem) },
+    async enviarEmail({ para, assunto }) { console.info('[teste online] e-mail (não enviado):', assunto, '→', para); return { ok: true, demo: true } },
     subscribe(cb) { ouvintes.add(cb); return () => ouvintes.delete(cb) },
   }
 }

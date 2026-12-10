@@ -257,8 +257,9 @@ export default function Analise() {
       'A descrição explica o defeito no laudo. Para preencher, clique em Cancelar e use a coluna "Descrição técnica" da tabela Analisadas. Concluir mesmo assim?')) return
     setOcupado(true)
     try {
-      const { blob } = await concluirAnalise(user, sel.id)
+      const { blob, email } = await concluirAnalise(user, sel.id)
       mostrarLaudo(blob, sel.numero, sel.id)
+      if (email && !email.ok) avisar(`A análise foi concluída, mas o e-mail do resultado não saiu: ${email.motivo}. Dá para reenviar no pedido, em 📧 E-mail do resultado.`)
       guardar.del('sz_analise_pedido')
       recarregar()
     } catch (e) { avisar('Erro ao concluir: ' + e.message) }

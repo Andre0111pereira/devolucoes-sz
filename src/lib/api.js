@@ -2,6 +2,8 @@
 import { backend as db } from './backend.js'
 import { CAMPOS_ATENDIMENTO, CATEGORIAS_ATD, DIAG_PADRAO, atdEncerrado, DESTINOS_FINAIS, linhasDe, analiseFechada, calcularStatus, fotosDe, fmtData, modeloPorId, reduzirImagem, verificarGarantia, NAO_IDENTIFICADO } from './regras.js'
 import { gerarLaudoPdf } from './laudo.js'
+import { assuntoResultado, linhasPlanilha, montarHtmlResultado } from './emailResultado.js'
+import { gerarXlsx } from './xlsx.js'
 
 const agora = () => new Date().toISOString()
 
@@ -21,6 +23,7 @@ export async function lerConfig() {
   const c = Object.fromEntries(rows.map((r) => [r.chave, r.valor]))
   return { dias_alerta_parado: Number(c.dias_alerta_parado || 7), garantia_padrao_dias: Number(c.garantia_padrao_dias || 90), email_suporte: c.email_suporte || '',
     analista_laudo: c.analista_laudo || '',
+    email_resultado: c.email_resultado || '', email_resultado_auto: c.email_resultado_auto === '1',
     atd_categorias: c.atd_categorias ? linhasDe(c.atd_categorias) : CATEGORIAS_ATD,
     diag: Object.fromEntries(Object.keys(DIAG_PADRAO).map((k) => [k, c[`diag_${k}`] ? linhasDe(c[`diag_${k}`]) : DIAG_PADRAO[k]])) }
 }
@@ -795,7 +798,50 @@ export async function concluirAnalise(user, pedidoId) {
   avisarSuporte(`Análise concluída: ${pedido.numero}`,
     `A análise do pedido ${pedido.numero} (${pedido.cliente}) foi concluída por ${user.nome}.\n` +
     `Peças boas: ${pecas.filter((p) => p.status === 'Boa').length} · Peças ruins: ${ruins.length}.\nO laudo está no Painel do Suporte. Registre a tratativa com o cliente para o Laboratório dar o destino das peças.`)
-  return { pedido: atualizado, blob }
+  // E-mail "Resultado de Análise" para a lista configurada (se o envio automático estiver ligado).
+  let email = null
+  const cfg = await lerConfig()
+  if (cfg.email_resultado_auto && cfg.email_resultado.trim()) {
+    try { email = await enviarResultadoAnalise(user, pedidoId, { laudo: blob }) } catch (e) { email = { ok: false, motivo: e.message } }
+  }
+  return { pedido: atualizado, blob, email }
+}
+
+const base64 = (blob) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(blob) })
+const LIMITE_ANEXO = 3 * 1024 * 1024 // acima disso o laudo não vai anexo (limite do envio); fica no sistema
+
+// Monta o e-mail "Resultado de Análise" de um pedido (sem enviar): para prévia e para envio.
+export async function montarEmailResultado(pedidoId, { laudo } = {}) {
+  const [pedido] = await db.list('pedidos', { id: pedidoId })
+  const pecas = await db.list('pecas', { pedido_id: pedidoId })
+  const lote = pedido.lote_sc_id ? (await db.list('lotes_sc', { id: pedido.lote_sc_id }))[0] : null
+  const cfg = await lerConfig()
+  const { html, texto, boas, ruins } = montarHtmlResultado({ pedido, lote, pecas, analista: cfg.analista_laudo })
+  const planilha = gerarXlsx(linhasPlanilha({ pedido, pecas }), { larguras: [20, 28, 16, 12, 46] })
+  let pdf = laudo || null
+  if (!pdf && pedido.laudo_path) { try { const u = await db.url(pedido.laudo_path); if (u) pdf = await (await fetch(u)).blob() } catch { /* sem laudo anexo */ } }
+  const comLaudo = pdf && pdf.size <= LIMITE_ANEXO
+  const nomeArq = String(pedido.cliente || pedido.numero).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_|_$/g, '')
+  const anexos = [{ nome: `${nomeArq || pedido.numero}.xlsx`, tipo: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', blob: planilha }]
+  if (comLaudo) anexos.push({ nome: `Laudo ${pedido.numero}.pdf`, tipo: 'application/pdf', blob: pdf })
+  const obsLaudo = comLaudo ? ' e o laudo técnico em PDF' : pdf ? ' (o laudo em PDF ficou grande demais para anexar e está no sistema)' : ''
+  return {
+    pedido, para: cfg.email_resultado, assunto: assuntoResultado(pedido, lote),
+    html: html.replace('{{LAUDO}}', obsLaudo), texto, anexos, boas, ruins,
+  }
+}
+
+// Envia o e-mail do resultado e registra no pedido (quando, para quem e se deu certo).
+export async function enviarResultadoAnalise(user, pedidoId, opcoes = {}) {
+  const m = await montarEmailResultado(pedidoId, opcoes)
+  if (!m.para.trim()) throw new Error('Nenhum destinatário configurado (Configurações › E-mail do Resultado de Análise).')
+  const anexos = await Promise.all(m.anexos.map(async (a) => ({ nome: a.nome, tipo: a.tipo, base64: await base64(a.blob) })))
+  const r = await db.enviarEmail({ para: m.para, assunto: m.assunto, html: m.html, texto: m.texto, anexos })
+  await db.update('pedidos', pedidoId, r.ok
+    ? { resultado_email_em: agora(), resultado_email_para: m.para, resultado_email_erro: null }
+    : { resultado_email_erro: r.motivo || 'falha no envio' })
+  await auditar(user, r.ok ? `Enviou o e-mail do resultado de ${m.pedido.numero}` : `Falhou o e-mail do resultado de ${m.pedido.numero}`, 'pedido', pedidoId, { para: m.para, assunto: m.assunto, motivo: r.motivo })
+  return { ...r, para: m.para, assunto: m.assunto }
 }
 
 // Gera de novo o laudo de um pedido concluído (ex.: concluído sem laudo ou após correção).

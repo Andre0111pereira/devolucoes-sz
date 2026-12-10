@@ -125,6 +125,12 @@ function supabaseBackend() {
       try { await sb.functions.invoke('notify', { body: { assunto, mensagem, para: para || undefined } }) }
       catch (e) { console.warn('E-mail não enviado:', e.message) }
     },
+    // E-mail completo (HTML + anexos). Devolve { ok, motivo }.
+    async enviarEmail({ para, assunto, html, texto, anexos = [] }) {
+      const { data, error } = await sb.functions.invoke('notify', { body: { para, assunto, mensagem: texto, html, anexos } })
+      if (error) return { ok: false, motivo: /not found|404/i.test(String(error.message || error)) ? 'a função de e-mail não está publicada no Supabase' : (error.message || String(error)) }
+      return data?.ok ? { ok: true } : { ok: false, motivo: data?.motivo || `o provedor de e-mail recusou (${data?.status || 'sem resposta'})` }
+    },
     subscribe(cb) {
       const ch = sb.channel('mudancas')
       for (const t of ['pedidos', 'pecas', 'sem_conhecimento', 'lotes_suntech', 'lotes_sc', 'chegadas', 'atendimentos', 'atendimento_interacoes'])
@@ -286,6 +292,11 @@ function demoBackend() {
     },
     async url(path) { await fila; return path ? ler().arquivos?.[path] || null : null },
     async notify(assunto, mensagem, para) { console.info('[demo] e-mail ao Suporte' + (para ? ` (${para})` : '') + ':', assunto, '\n', mensagem) },
+    // Na demonstração nada sai de verdade: o e-mail fica guardado para conferir na tela.
+    async enviarEmail({ para, assunto, html, anexos = [] }) {
+      console.info('[demo] e-mail (não enviado de verdade):', assunto, '→', para, anexos.map((a) => a.nome))
+      return { ok: true, demo: true }
+    },
     subscribe(cb) { ouvintes.add(cb); return () => ouvintes.delete(cb) },
     async resetarDemo() { localStorage.removeItem(CHAVE); await executar({ tipo: 'reset', db: semente() }) },
   }
