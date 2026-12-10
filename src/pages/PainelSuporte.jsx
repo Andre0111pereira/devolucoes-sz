@@ -8,7 +8,7 @@ import { avisar } from '../lib/dialogos.js'
 import QuadroLab from './QuadroLab.jsx'
 import { ResumoAtendimentos } from './Atendimentos.jsx'
 
-function ResolverSC({ reg, onClose }) {
+export function ResolverSC({ reg, onClose }) {
   const { user, dados, recarregar } = useApp()
   const [pend, setPend] = useState(null)
   const [acao, setAcao] = useState('')
@@ -75,7 +75,7 @@ function ResolverSC({ reg, onClose }) {
 }
 
 // Depois do laudo: o Suporte combina com o cliente o que acontece com cada peça e devolve ao laboratório.
-function Tratativa({ pedido, onClose }) {
+export function Tratativa({ pedido, onClose }) {
   const { user, dados, recarregar } = useApp()
   const pecas = dados.pecas.filter((x) => x.pedido_id === pedido.id && (x.status === 'Boa' || x.status === 'Ruim')).sort((a, b) => a.serial.localeCompare(b.serial))
   const [dec, setDec] = useState(() => Object.fromEntries(pecas.map((x) => [x.id, x.tratativa || ''])))

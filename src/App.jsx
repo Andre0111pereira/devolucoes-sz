@@ -6,6 +6,7 @@ import { Modal, VisualizadorLaudo } from './componentes.jsx'
 import { avisar } from './lib/dialogos.js'
 import AbrirPedido from './pages/AbrirPedido.jsx'
 import PainelSuporte from './pages/PainelSuporte.jsx'
+import PendentesDestino from './pages/PendentesDestino.jsx'
 import PainelTV from './pages/PainelTV.jsx'
 import Bipagem from './pages/Bipagem.jsx'
 import Analise from './pages/Analise.jsx'
@@ -52,6 +53,7 @@ const ABAS = [
   { id: 'atendimentos', icone: '💬', grupo: 'Atendimento', dica: 'registre cada contato do cliente (ticket) e acompanhe até resolver ou virar pedido', nome: 'Atendimentos', perfis: ['suporte', 'gestao'], C: Atendimentos },
   { id: 'abrir', icone: '➕', grupo: 'Atendimento', dica: 'abra um pedido de devolução (DEV) ou assistência (AST) com os IDs', nome: 'Abrir pedido', perfis: ['suporte', 'gestao'], C: AbrirPedido },
   { id: 'suporte', icone: '📋', grupo: 'Atendimento', dica: 'acompanhe os pedidos, o que está com o laboratório e o que precisa da sua decisão', nome: 'Painel do Suporte', perfis: ['suporte', 'gestao'], C: PainelSuporte },
+  { id: 'pendentes-destino', icone: '🧭', grupo: 'Atendimento', dica: 'tudo que espera o Suporte definir o destino: sem pedido, sem conhecimento e tratativas', nome: 'Pendentes de destinação', perfis: ['suporte', 'gestao'], C: PendentesDestino },
   { id: 'bipagem', icone: '📦', grupo: 'Recebimento', dica: 'bipe os IDs que chegaram', nome: 'Bipagem e recebimento', perfis: ['laboratorio', 'gestao', 'recebimento'], C: Bipagem },
   { id: 'recebimento', icone: '🚚', grupo: 'Recebimento', dica: 'avise o laboratório que chegaram equipamentos', nome: 'Avisos de chegada', perfis: ['recebimento', 'gestao'], C: Recebimento },
   { id: 'pendencias', icone: '⏳', grupo: 'Retornos de assistência', dica: 'IDs trocados em assistência que o cliente ainda não devolveu', nome: 'Pendências de retorno', perfis: ['suporte', 'laboratorio', 'gestao'], C: Pendencias },
@@ -178,6 +180,9 @@ function Casca() {
     dados.lotesSc.filter((l) => l.status === 'Aguardando Suporte').length +
     dados.pedidos.filter((p) => p.status === 'Pendente de chegada' && diasParado(p) > dados.cfg.dias_alerta_parado).length +
     dados.pedidos.filter((p) => p.status === 'Análise concluída').length
+  const pendDestinoSuporte = dados.semConhecimento.filter((s) => s.status === 'Aberto').length +
+    dados.lotesSc.filter((l) => l.status === 'Aguardando Suporte').length +
+    dados.pedidos.filter((p) => p.status === 'Análise concluída').length
   const aguardandoDestino = dados.pedidos.filter((p) => p.status === 'Aguardando destinação').length
   const instrucoesLab = dados.semConhecimento.filter((s) => s.status === 'Aguardando laboratório' ||
     (s.status === 'Resolvido' && s.pedido_id && dados.pecas.some((p) => p.pedido_id === s.pedido_id && p.serial === s.serial && p.status === 'Recebida'))).length
@@ -207,6 +212,7 @@ function Casca() {
                   {a.id === 'suporte' && alertasSuporte > 0 && <span className="badge b-bad">{alertasSuporte}</span>}
                   {a.id === 'atendimentos' && atdParados > 0 && <span className="badge b-bad" title="Atendimentos parados há mais de 24 h">{atdParados}</span>}
                   {a.id === 'atendimentos' && !atdParados && atdNaFila > 0 && <span className="badge b-info" title="Atendimentos na fila (ainda não atendidos)">{atdNaFila}</span>}
+                  {a.id === 'pendentes-destino' && pendDestinoSuporte > 0 && <span className="badge b-warn" title="Esperando o Suporte definir o destino">{pendDestinoSuporte}</span>}
                   {a.id === 'destinacao' && aguardandoDestino > 0 && <span className="badge b-warn">{aguardandoDestino}</span>}
                   {a.id === 'bipagem' && instrucoesLab > 0 && <span className="badge b-warn" title="Instruções do Suporte para peças sem conhecimento">{instrucoesLab}</span>}
                   {a.id === 'bipagem' && paraRetirar > 0 && user.perfil !== 'recebimento' && <span className="badge b-info" title="Equipamentos disponíveis para retirada no recebimento">📦 {paraRetirar}</span>}
