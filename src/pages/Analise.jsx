@@ -61,8 +61,6 @@ function FormAnalise({ peca, onClose }) {
   const [testesEm, setTestesEm] = useState((r && r.testes_em) || {})
   const [pendencia, setPendencia] = useState((r && r.pendencia) || '')
   const [causa, setCausa] = useState((r ? r.causa : peca.causa) || '')
-  const [cobertura, setCobertura] = useState((r ? r.cobertura : peca.garantia_cobertura) || '')
-  const [motivo, setMotivo] = useState((r ? r.motivo : peca.garantia_motivo) || '')
   const [manter, setManter] = useState(r ? (r.fotos || []) : fotosDe(peca))
   const [novas, setNovas] = useState([]) // { arquivo, previa }
   const addFotos = (arqs) => setNovas((l) => [...l, ...arqs.map((a) => ({ arquivo: a, previa: URL.createObjectURL(a) }))])
@@ -91,14 +89,9 @@ function FormAnalise({ peca, onClose }) {
     setTestesEm((m) => { const n = { ...m }; if (testes.includes(t)) delete n[t]; else n[t] = new Date().toISOString(); return n })
   }
   const todosDefeitos = [...defeitos, ...(outro.trim() ? [outro.trim()] : [])]
-  // Garantia sugerida pela causa e pelo prazo (o laboratório pode trocar).
-  const escolherCausa = (c) => {
-    setMudou(true); setCausa(c)
-    if (peca.garantia === 'Fora') { setCobertura('Não coberta'); setMotivo('Fora do prazo de garantia') }
-    else if (diag.semGarantia.includes(c)) { setCobertura('Não coberta'); setMotivo(c) }
-    else if (c) { setCobertura('Coberta'); setMotivo('') }
-  }
-  const rascunho = () => ({ defeitos, outro, testes, testes_em: testesEm, pendencia: pendencia.trim(), causa, cobertura, motivo, fotos: manter, parecer, ultimaCom })
+  // A garantia (coberta ou não) é decidida pelo Suporte na tratativa; aqui só a causa.
+  const escolherCausa = (c) => { setMudou(true); setCausa(c) }
+  const rascunho = () => ({ defeitos, outro, testes, testes_em: testesEm, pendencia: pendencia.trim(), causa, fotos: manter, parecer, ultimaCom })
   const executar = async (f) => {
     setSalvando(true); setErro('')
     try { await f(); recarregar(); onClose() } catch (e) { setErro(e.message); setSalvando(false) }
@@ -142,11 +135,6 @@ function FormAnalise({ peca, onClose }) {
           <label className="campo">Causa provável
             <select value={causa} onChange={(e) => escolherCausa(e.target.value)}><option value="">Escolha…</option>{diag.causas.map((c) => <option key={c}>{c}</option>)}</select>
           </label>
-          <label className="campo">Garantia
-            <select value={cobertura} onChange={(e) => mexeu(setCobertura)(e.target.value)}><option value="">Não avaliada</option><option>Coberta</option><option>Não coberta</option></select>
-          </label>
-          {cobertura === 'Não coberta' && <label className="campo">Motivo
-            <input type="text" value={motivo} onChange={(e) => mexeu(setMotivo)(e.target.value)} placeholder="Ex.: dano por umidade" /></label>}
         </div>
         <label className="campo">Descrição técnica deste equipamento (vai no laudo, na ficha dele)
           <textarea rows={3} value={parecer} onChange={(e) => mexeu(setParecer)(e.target.value)} placeholder="Ex.: conector com sinais de umidade, trilha da placa rompida próxima ao chip GSM" />
@@ -180,7 +168,7 @@ function FormAnalise({ peca, onClose }) {
         <label className="campo" style={{ maxWidth: 260 }}>Última comunicação
           <input type="datetime-local" value={ultimaCom} onChange={(e) => mexeu(setUltimaCom)(e.target.value)} />
         </label>
-        <div className="muted" style={{ fontSize: 13 }}>O destino da peça (estoque, devolver ao cliente, descarte ou Suntech) é definido depois que o Suporte fechar a tratativa com o cliente.</div>
+        <div className="muted" style={{ fontSize: 13 }}>O destino da peça (estoque, devolver ao cliente, descarte ou Suntech) é definido depois que o Suporte fechar a tratativa com o cliente. A garantia (coberta ou não) também é decidida pelo Suporte.</div>
         {erro && <div className="alerta bad">{erro}</div>}
         <div className="acoes-ficha">
           {emAberto && <button className="btn laranja" disabled={salvando} onClick={guardarDepois} title="Guarda tudo o que foi feito; a peça fica em andamento e você pode passar para a próxima">⏸ Salvar e continuar depois</button>}
@@ -188,8 +176,8 @@ function FormAnalise({ peca, onClose }) {
             onClick={() => executar(() => marcarBoaComDados(user, peca, { testes, parecer, ultima_comunicacao: deCampo(ultimaCom) }))}>✓ Concluir: sem anomalia</button>}
           <button className="btn primario" disabled={!todosDefeitos.length || salvando} onClick={() => executar(async () => {
             const r2 = novas.length ? await salvarRascunhoAnalise(user, peca, rascunho(), novas.map((n) => n.arquivo)) : null
-            await registrarRuim(user, peca, { problema: todosDefeitos.join(' · '), defeitos: todosDefeitos, testes, causa, garantia_cobertura: cobertura,
-              garantia_motivo: cobertura === 'Não coberta' ? motivo : '', fotosManter: r2 ? r2.fotos : manter, fotosNovas: [], parecer, ultima_comunicacao: deCampo(ultimaCom) })
+            await registrarRuim(user, peca, { problema: todosDefeitos.join(' · '), defeitos: todosDefeitos, testes, causa,
+              fotosManter: r2 ? r2.fotos : manter, fotosNovas: [], parecer, ultima_comunicacao: deCampo(ultimaCom) })
           })}>{salvando ? 'Salvando…' : emAberto ? 'Concluir: peça com defeito' : 'Salvar peça com defeito'}</button>
         </div>
         {emAberto && <div className="muted" style={{ fontSize: 12.5 }}>Se fechar a ficha sem concluir, o que foi feito fica salvo e a peça aparece como <b>em andamento</b> na lista.</div>}

@@ -703,7 +703,9 @@ export async function registrarRuim(user, peca, { problema, defeitos = [], teste
   }
   await db.update('pecas', peca.id, { status: 'Ruim', problema, fotos, foto_path: fotos[0] || null, analisado_em: agora(), analisado_por_nome: user.nome,
     parecer: parecer?.trim() || null, ultima_comunicacao: ultima_comunicacao || peca.ultima_comunicacao || await comunicacaoDe(peca.serial),
-    defeitos, testes, causa: causa || null, garantia_cobertura: garantia_cobertura || null, garantia_motivo: garantia_motivo?.trim() || null, analise_rascunho: null })
+    defeitos, testes, causa: causa || null, analise_rascunho: null,
+    // a garantia é do Suporte: o laboratório só mexe nela se mandar (não apaga o que o Suporte decidiu)
+    ...(garantia_cobertura !== undefined ? { garantia_cobertura: garantia_cobertura || null, garantia_motivo: garantia_motivo?.trim() || null } : {}) })
   await recalcularPedido(peca.pedido_id)
   await auditar(user, `Registrou ${peca.serial} como ruim`, 'peca', peca.id, { problema, causa, garantia_cobertura, fotos: fotos.length })
 }
@@ -717,9 +719,21 @@ export async function desfazerAnalise(user, peca) {
 
 // ---------------- Depois da análise ----------------
 // 1) Suporte fecha a tratativa com o cliente, peça por peça, e devolve ao laboratório.
-export async function registrarTratativa(user, pedidoId, { decisoes, obs }) {
+// Suporte: garantia de cada peça com defeito (coberta ou não). Atualiza o laudo para já sair com ela.
+export async function salvarGarantias(user, pedidoId, garantias) {
+  const [pedido] = await db.list('pedidos', { id: pedidoId })
+  if (pedido?.status !== 'Análise concluída') throw new Error('A garantia é definida enquanto o pedido está na tratativa do Suporte.')
+  for (const [id, g] of Object.entries(garantias)) {
+    await db.update('pecas', id, { garantia_cobertura: g.cobertura || null, garantia_motivo: g.cobertura === 'Não coberta' ? (g.motivo?.trim() || null) : null })
+  }
+  await auditar(user, `Definiu a garantia das peças de ${pedido.numero}`, 'pedido', pedidoId, garantias)
+  return gerarLaudo(user, pedidoId)
+}
+
+export async function registrarTratativa(user, pedidoId, { decisoes, obs, garantias }) {
   const [pedido] = await db.list('pedidos', { id: pedidoId })
   if (pedido?.status !== 'Análise concluída') throw new Error('Este pedido não está aguardando a tratativa do Suporte.')
+  if (garantias && Object.keys(garantias).length) await salvarGarantias(user, pedidoId, garantias)
   const porDecisao = {}
   for (const [id, d] of Object.entries(decisoes)) (porDecisao[d] ||= []).push(id)
   for (const [d, ids] of Object.entries(porDecisao)) await db.updateMany('pecas', ids, { tratativa: d })

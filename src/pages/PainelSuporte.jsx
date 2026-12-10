@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { useApp } from '../contexto.jsx'
 import { Badge, DetalhePedido, DiasParado, Modal, Telefone, abrirLaudo, mostrarLaudo, saudacao } from '../componentes.jsx'
-import { ACOES_SC, gerarLaudo, pendenciaDoSerial, registrarTratativa, resolverSemConhecimento } from '../lib/api.js'
+import { ACOES_SC, gerarLaudo, pendenciaDoSerial, registrarTratativa, resolverSemConhecimento, salvarGarantias } from '../lib/api.js'
 import { BadgeLote, DetalheLoteSc, resumoTotais } from './LotesSc.jsx'
 import { ETAPA, STATUS, TRATATIVAS, aguardandoIds, analiseFechada, diasParado, fmtData, fmtDataHora, textoEsperada } from '../lib/regras.js'
 import { avisar } from '../lib/dialogos.js'
@@ -81,12 +81,27 @@ export function Tratativa({ pedido, onClose }) {
   const [dec, setDec] = useState(() => Object.fromEntries(pecas.map((x) => [x.id, x.tratativa || ''])))
   const [obs, setObs] = useState(pedido.tratativa_obs || '')
   const [salvando, setSalvando] = useState(false)
+  // Garantia das peças com defeito: decisão do Suporte. Sem decisão gravada, já vem a sugestão
+  // pelo prazo (fora do prazo) e pela causa que o laboratório apontou.
+  const diag = dados.cfg.diag
+  const sugerir = (x) => {
+    if (x.garantia_cobertura) return { cobertura: x.garantia_cobertura, motivo: x.garantia_motivo || '', sugerida: false }
+    if (x.garantia === 'Fora') return { cobertura: 'Não coberta', motivo: 'Fora do prazo de garantia', sugerida: true }
+    if (x.causa && diag.semGarantia.includes(x.causa)) return { cobertura: 'Não coberta', motivo: x.causa, sugerida: true }
+    if (x.causa) return { cobertura: 'Coberta', motivo: '', sugerida: true }
+    return { cobertura: '', motivo: '', sugerida: false }
+  }
+  const comDefeito = pecas.filter((x) => x.status === 'Ruim')
+  const [gar, setGar] = useState(() => Object.fromEntries(comDefeito.map((x) => [x.id, sugerir(x)])))
+  const mudarGar = (id, campo, v) => setGar((g) => ({ ...g, [id]: { ...g[id], [campo]: v, sugerida: false } }))
+  const garantias = Object.fromEntries(Object.entries(gar).map(([id, g]) => [id, { cobertura: g.cobertura, motivo: g.motivo }]))
+  const semGarantia = comDefeito.filter((x) => !gar[x.id]?.cobertura).length
   const faltam = pecas.filter((x) => !dec[x.id]).length
   const temOutro = Object.values(dec).includes('Outro')
   const todas = (v) => setDec(Object.fromEntries(pecas.map((x) => [x.id, v])))
   return (
     <Modal titulo={`Tratativa com o cliente · ${pedido.numero} · ${pedido.cliente}`} onClose={onClose}>
-      <p className="muted" style={{ marginTop: -4 }}>Leia o laudo, combine com o cliente o que acontece com cada equipamento e envie de volta ao Laboratório,
+      <p className="muted" style={{ marginTop: -4 }}>Leia o laudo, defina a <b>garantia</b> das peças com defeito, combine com o cliente o que acontece com cada equipamento e envie de volta ao Laboratório,
         que dá o destino final (estoque, devolver ao cliente, descarte ou Suntech).</p>
       <div className="linha-titulo" style={{ marginBottom: 8 }}>
         {pedido.laudo_path && <button className="btn laranja" onClick={() => abrirLaudo(pedido.laudo_path, pedido.numero, pedido.id)}>📄 Ver laudo</button>}
@@ -100,11 +115,23 @@ export function Tratativa({ pedido, onClose }) {
       </div>
       <div className="tabela-rolagem" style={{ maxHeight: '45vh' }}>
         <table>
-          <thead><tr><th>ID</th><th>Modelo</th><th>Resultado da análise</th><th style={{ width: 320 }}>Decisão com o cliente</th></tr></thead>
+          <thead><tr><th>ID</th><th>Modelo</th><th>Resultado da análise</th><th style={{ width: 220 }}>Garantia</th><th style={{ width: 300 }}>Decisão com o cliente</th></tr></thead>
           <tbody>{pecas.map((x) => (
             <tr key={x.id}>
               <td className="mono">{x.serial}</td><td>{x.modelo}</td>
-              <td><Badge s={x.status}>{x.status === 'Boa' ? 'Sem anomalia' : 'Com defeito'}</Badge>{x.problema && <div style={{ fontSize: 12.5 }}>{x.problema}</div>}</td>
+              <td><Badge s={x.status}>{x.status === 'Boa' ? 'Sem anomalia' : 'Com defeito'}</Badge>{x.problema && <div style={{ fontSize: 12.5 }}>{x.problema}</div>}
+                {x.causa && <div className="muted" style={{ fontSize: 12 }}>Causa: {x.causa}</div>}
+                {x.garantia && <div style={{ marginTop: 2 }}><span className="muted" style={{ fontSize: 12 }}>prazo: </span><Badge s={x.garantia} /></div>}</td>
+              <td>{x.status !== 'Ruim' ? <span className="muted">—</span> : (
+                <>
+                  <select value={gar[x.id]?.cobertura || ''} onChange={(e) => mudarGar(x.id, 'cobertura', e.target.value)} aria-label={'Garantia de ' + x.serial}>
+                    <option value="">Escolha…</option><option>Coberta</option><option>Não coberta</option>
+                  </select>
+                  {gar[x.id]?.cobertura === 'Não coberta' && <input type="text" style={{ marginTop: 4 }} value={gar[x.id].motivo} placeholder="Motivo (vai no laudo)"
+                    onChange={(e) => mudarGar(x.id, 'motivo', e.target.value)} aria-label={'Motivo de ' + x.serial} />}
+                  {gar[x.id]?.sugerida && <div className="muted" style={{ fontSize: 11.5 }}>sugestão pela causa / prazo</div>}
+                </>
+              )}</td>
               <td><select value={dec[x.id]} onChange={(e) => setDec((d) => ({ ...d, [x.id]: e.target.value }))}>
                 <option value="">Escolha…</option>
                 {TRATATIVAS.map((t) => <option key={t}>{t}</option>)}
@@ -116,12 +143,19 @@ export function Tratativa({ pedido, onClose }) {
       <label className="campo" style={{ marginTop: 12 }}>Observação da tratativa {temOutro ? '(obrigatória quando a decisão é "Outro")' : '(opcional)'}
         <textarea rows={2} value={obs} onChange={(e) => setObs(e.target.value)} placeholder="Ex.: cliente vai pagar a peça quebrada; nova adesão aberta no contrato 1234" />
       </label>
-      <div style={{ marginTop: 12, display: 'flex', gap: 10, alignItems: 'center' }}>
-        <button className="btn primario" disabled={salvando || faltam > 0 || (temOutro && !obs.trim())} onClick={async () => {
+      <div style={{ marginTop: 12, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+        {comDefeito.length > 0 && <button className="btn" disabled={salvando || semGarantia > 0} title="Grava a garantia e gera o laudo de novo, já com ela, para enviar ao cliente" onClick={async () => {
           setSalvando(true)
-          try { await registrarTratativa(user, pedido.id, { decisoes: dec, obs }); recarregar(); onClose() }
+          try { const blob = await salvarGarantias(user, pedido.id, garantias); recarregar(); mostrarLaudo(blob, pedido.numero, pedido.id) }
+          catch (e) { avisar('Não foi possível salvar: ' + e.message) }
+          setSalvando(false)
+        }}>🛡 Salvar garantia e atualizar o laudo</button>}
+        <button className="btn primario" disabled={salvando || faltam > 0 || semGarantia > 0 || (temOutro && !obs.trim())} onClick={async () => {
+          setSalvando(true)
+          try { await registrarTratativa(user, pedido.id, { decisoes: dec, obs, garantias }); recarregar(); onClose() }
           catch (e) { avisar('Não foi possível salvar: ' + e.message); setSalvando(false) }
         }}>{salvando ? 'Salvando…' : 'Finalizar tratativa e enviar ao Laboratório'}</button>
+        {semGarantia > 0 && <span className="muted">Falta a garantia de {semGarantia} peça(s) com defeito.</span>}
         {faltam > 0 && <span className="muted">Falta decidir {faltam} equipamento(s).</span>}
       </div>
     </Modal>
