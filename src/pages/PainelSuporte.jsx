@@ -3,7 +3,7 @@ import { useApp } from '../contexto.jsx'
 import { Badge, DetalhePedido, DiasParado, Modal, Telefone, abrirLaudo, mostrarLaudo, saudacao } from '../componentes.jsx'
 import { ACOES_SC, gerarLaudo, pendenciaDoSerial, registrarTratativa, resolverSemConhecimento, salvarGarantias } from '../lib/api.js'
 import { BadgeLote, DetalheLoteSc, resumoTotais } from './LotesSc.jsx'
-import { ETAPA, STATUS, TRATATIVAS, aguardandoIds, analiseFechada, diasParado, fmtData, fmtDataHora, textoEsperada } from '../lib/regras.js'
+import { ETAPA, STATUS, TRATATIVAS, aguardandoIds, analiseFechada, diasParado, fmtData, fmtDataHora, textoEsperada, normalizarId } from '../lib/regras.js'
 import { avisar } from '../lib/dialogos.js'
 import QuadroLab from './QuadroLab.jsx'
 import { ResumoAtendimentos } from './Atendimentos.jsx'
@@ -184,7 +184,7 @@ export default function PainelSuporte({ irPara }) {
     onClick: () => setKpi(chave), onKeyDown: (e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), setKpi(chave)) })
   const abrirPedido = (p) => { setKpi(null); setAberto(p) }
 
-  const b = busca.trim().toLowerCase()
+  const b = normalizarId(busca).toLowerCase()
   const lista = dados.pedidos.filter((p) =>
     (filtro === 'todos' || (filtro === 'abertos' ? p.status !== 'Finalizado' : p.status === filtro)) &&
     (!b || p.numero.toLowerCase().includes(b) || p.cliente.toLowerCase().includes(b) ||

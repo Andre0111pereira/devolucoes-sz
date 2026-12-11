@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { useApp } from '../contexto.jsx'
 import { Anexo, Badge, Modal } from '../componentes.jsx'
 import { desfazerBaixaPendencia, encerrarPendenciasSemRetorno, listarPendencias, registrarCobranca } from '../lib/api.js'
-import { COBRANCA_CANAIS, COBRANCA_SITUACOES, SEM_RETORNO, baixarCsv, diasEntre, fmtData, fmtDataHora, emCobranca, semRetorno } from '../lib/regras.js'
+import { COBRANCA_CANAIS, COBRANCA_SITUACOES, SEM_RETORNO, baixarCsv, diasEntre, fmtData, fmtDataHora, emCobranca, semRetorno, normalizarId } from '../lib/regras.js'
 import { confirmar } from '../lib/dialogos.js'
 import { EscolherAnexos } from '../atendimento.jsx'
 
@@ -181,7 +181,7 @@ export default function Pendencias() {
 
   const clientes = useMemo(() => [...new Set((lista || []).map((p) => p.cliente).filter(Boolean))].sort(), [lista])
   const filtrada = useMemo(() => {
-    const b = busca.trim().toLowerCase()
+    const b = normalizarId(busca).toLowerCase()
     return (lista || [])
       .filter((p) => !soMarcados || sel.has(p.id))
       .filter((p) => soMarcados || !filtroStatus || (filtroStatus === 'Em cobrança' ? emCobranca(p) : filtroStatus === 'Sem contato' ? statusDe(p) === 'Pendente' && !emCobranca(p) : statusDe(p) === filtroStatus))

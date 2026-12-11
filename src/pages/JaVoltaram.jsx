@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { useApp } from '../contexto.jsx'
 import { desfazerBaixaPendencia, listarPendencias } from '../lib/api.js'
-import { baixarCsv, fmtData, fmtDataHora, semRetorno } from '../lib/regras.js'
+import { baixarCsv, fmtData, fmtDataHora, semRetorno, normalizarId } from '../lib/regras.js'
 import { confirmar } from '../lib/dialogos.js'
 
 // IDs de assistência (pedidos AS) que já voltaram do cliente:
@@ -55,7 +55,7 @@ export default function JaVoltaram() {
 
   const clientes = useMemo(() => [...new Set((lista || []).map((p) => p.cliente).filter(Boolean))].sort(), [lista])
   const filtrada = useMemo(() => {
-    const b = busca.trim().toLowerCase()
+    const b = normalizarId(busca).toLowerCase()
     return (lista || [])
       .filter((p) => !cat || categoria(p) === cat)
       .filter((p) => !conta || p.conta_atual === conta)

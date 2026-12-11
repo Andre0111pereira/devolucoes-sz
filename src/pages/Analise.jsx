@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { useApp } from '../contexto.jsx'
 import { AreaSoltar, Badge, Foto, Fotos, ListaAnexos, Modal, OrigemAtendimento, Reportado, abrirLaudo, mostrarLaudo } from '../componentes.jsx'
 import { completarComunicacao, comunicacoes, concluirAnalise, concluirRecebimento, desfazerAnalise, iniciarAnalise, marcarBoas, marcarBoaComDados, registrarRuim, salvarDadosAnalise, salvarRascunhoAnalise } from '../lib/api.js'
-import { ETAPA, aguardandoIds, analiseFechada, diasParado, fmtData, fmtDataHora, fotosDe, parseIds, textoEsperada, totaisPorModelo } from '../lib/regras.js'
+import { ETAPA, aguardandoIds, analiseFechada, diasParado, fmtData, fmtDataHora, fotosDe, parseIds, textoEsperada, totaisPorModelo, normalizarId } from '../lib/regras.js'
 import { avisar, confirmar, guardar } from '../lib/dialogos.js'
 import QuadroLab from './QuadroLab.jsx'
 
@@ -203,7 +203,8 @@ export default function Analise() {
 
   // Localizar uma peça pelo ID (inteiro ou só o final), sem precisar do Ctrl+F.
   const [busca, setBusca] = useState('')
-  const termo = busca.replace(/\D/g, '')
+  // aceita também o número completo da etiqueta (ex.: ST410G 351541098874504 → 109887450)
+  const termo = normalizarId(busca.replace(/\D/g, ''))
   const casa = (p) => !termo || p.serial.includes(termo)
   const aAnalisarVis = aAnalisar.filter(casa)
   const analisadasVis = analisadas.filter(casa)

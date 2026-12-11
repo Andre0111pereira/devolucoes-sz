@@ -1,7 +1,7 @@
 import React, { useState } from 'react'
 import { useApp } from '../contexto.jsx'
 import { Badge, DetalhePedido, DiasParado, abrirLaudo } from '../componentes.jsx'
-import { ETAPA, STATUS, aguardandoIds, analiseFechada, fmtDataHora, textoEsperada, totaisPorModelo } from '../lib/regras.js'
+import { ETAPA, STATUS, aguardandoIds, analiseFechada, fmtDataHora, textoEsperada, totaisPorModelo, normalizarId } from '../lib/regras.js'
 
 // Pedidos lançados pelo Suporte, vistos pelo Laboratório: o que vai chegar,
 // o que o cliente relatou, como está vindo e os anexos (fotos e vídeos).
@@ -23,7 +23,7 @@ export default function PedidosLab() {
   const semIds = aguardando.filter(aguardandoIds).length
   const novos = dados.pedidos.filter(ehNovo).length
 
-  const b = busca.trim().toLowerCase()
+  const b = normalizarId(busca).toLowerCase()
   const lista = dados.pedidos
     .filter((p) =>
       (filtro === 'todos' || (filtro === 'abertos' ? p.status !== 'Finalizado' : filtro === 'laudos' ? analiseFechada(p) : filtro === 'novos' ? ehNovo(p) : filtro === 'chegar' ? aguardando.includes(p) : p.status === filtro)) &&

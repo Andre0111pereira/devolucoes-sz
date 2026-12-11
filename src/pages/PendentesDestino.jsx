@@ -3,7 +3,7 @@ import { useApp } from '../contexto.jsx'
 import { DetalhePedido, abrirLaudo } from '../componentes.jsx'
 import { DetalheLoteSc, resumoTotais } from './LotesSc.jsx'
 import { ResolverSC, Tratativa } from './PainelSuporte.jsx'
-import { diasEntre, fmtData, fmtDataHora } from '../lib/regras.js'
+import { diasEntre, fmtData, fmtDataHora, normalizarId } from '../lib/regras.js'
 
 // Tudo que está esperando o Suporte decidir o destino, numa lista só, do mais antigo para o mais novo.
 // Abaixo, o que já foi decidido e está com o Laboratório (só para acompanhar).
@@ -54,7 +54,7 @@ export default function PendentesDestino() {
     }),
   ].sort((a, b) => String(a.desde).localeCompare(String(b.desde)))
 
-  const b = busca.trim().toLowerCase()
+  const b = normalizarId(busca).toLowerCase()
   const lista = itens.filter((i) => (filtro === 'todos' || i.tipo === filtro) &&
     (!b || i.numero.toLowerCase().includes(b) || (i.cliente || '').toLowerCase().includes(b) || i.ids.some((s) => s.toLowerCase().includes(b))))
   const conta = (t) => itens.filter((i) => i.tipo === t).length

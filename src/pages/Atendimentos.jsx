@@ -3,7 +3,7 @@ import { useApp } from '../contexto.jsx'
 import { Badge, DetalhePedido, Modal, Telefone, saudacao } from '../componentes.jsx'
 import { criarAtendimento, editarAtendimento, interacoesDoAtendimento, movimentarAtendimento } from '../lib/api.js'
 import {
-  CANAIS_ATD, PRIORIDADES_ATD, HORAS_ATD_PARADO, atdEmAberto, atdEncerrado, atdParado, fmtDataHora, parseIds, textoEsperada,
+  CANAIS_ATD, PRIORIDADES_ATD, HORAS_ATD_PARADO, atdEmAberto, atdEncerrado, atdParado, fmtDataHora, parseIds, textoEsperada, normalizarId,
 } from '../lib/regras.js'
 import { confirmar, guardar } from '../lib/dialogos.js'
 import { tempoDesde } from './Recebimento.jsx'
@@ -306,7 +306,7 @@ export default function Atendimentos({ irPara }) {
     if (id) { guardar.del('sz_atd_aberto'); const a = dados.atendimentos.find((x) => x.id === id); if (a) setAberto(a) }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const b = busca.trim().toLowerCase()
+  const b = normalizarId(busca).toLowerCase()
   const lista = dados.atendimentos
     .filter(FILTROS[filtro].f)
     .filter((a) => !b || [a.numero, a.cliente, a.assunto, a.contato_nome, a.categoria, ...(a.seriais || [])].some((x) => String(x || '').toLowerCase().includes(b)))

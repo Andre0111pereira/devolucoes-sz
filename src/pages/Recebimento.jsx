@@ -2,7 +2,7 @@ import React, { useState } from 'react'
 import { useApp } from '../contexto.jsx'
 import { Modal } from '../componentes.jsx'
 import { avisarChegada, cancelarChegada } from '../lib/api.js'
-import { aguardandoIds, analiseFechada, fmtDataHora, textoEsperada } from '../lib/regras.js'
+import { aguardandoIds, analiseFechada, fmtDataHora, textoEsperada, normalizarId } from '../lib/regras.js'
 import { avisar, confirmar } from '../lib/dialogos.js'
 
 // Há quanto tempo (ex.: "25 min", "3 h", "2 dias").
@@ -69,7 +69,7 @@ export default function Recebimento() {
     .sort((a, b) => String(b.retirado_em).localeCompare(String(a.retirado_em))).slice(0, 10)
   const avisoDo = (p) => abertas.find((c) => c.pedido_id === p.id)
 
-  const b = busca.trim().toLowerCase()
+  const b = normalizarId(busca).toLowerCase()
   const lista = dados.pedidos.filter(aReceber)
     .filter((p) => !b || p.numero.toLowerCase().includes(b) || p.cliente.toLowerCase().includes(b) ||
       dados.pecas.some((x) => x.pedido_id === p.id && x.serial.toLowerCase().includes(b)))
