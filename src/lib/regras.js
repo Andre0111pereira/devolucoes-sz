@@ -19,6 +19,7 @@ export const DIAG_PADRAO = {
     'Não liga / sem alimentação', 'Sem comunicação GSM/GPRS', 'Sem sinal GPS', 'Bateria interna danificada ou estufada',
     'Oxidação ou umidade na placa', 'Dano físico (carcaça, conector ou placa)', 'Chicote ou cabo danificado', 'Antena danificada',
     'SIM card ausente ou danificado', 'Falha de firmware ou configuração', 'Violação (lacre rompido ou placa adulterada)',
+    'Desgaste de bateria', 'Superaquecimento da placa',
   ],
   testes: ['Inspeção visual', 'Alimentação', 'Comunicação GSM/GPRS', 'Posição GPS', 'Bateria de backup', 'Entradas e saídas (bloqueio, sensores)'],
   causas: ['Defeito de fabricação ou componente', 'Desgaste natural', 'Instalação incorreta ou mau uso', 'Dano externo (impacto, água, curto)', 'Violação do equipamento', 'Indeterminada'],
