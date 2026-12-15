@@ -1,7 +1,7 @@
 // Operações do sistema (usadas pelas telas). Toda ação relevante gera registro de auditoria.
 import { backend as db } from './backend.js'
 import { CAMPOS_ATENDIMENTO, CATEGORIAS_ATD, DIAG_PADRAO, atdEncerrado, DESTINOS_FINAIS, linhasDe, analiseFechada, calcularStatus, fotosDe, fmtData, modeloPorId, reduzirImagem, verificarGarantia, NAO_IDENTIFICADO } from './regras.js'
-import { gerarLaudoPdf } from './laudo.js'
+import { gerarLaudoPdf, gerarLaudosIndividuaisPdf } from './laudo.js'
 import { assuntoResultado, linhasPlanilha, montarHtmlResultado } from './emailResultado.js'
 import { gerarXlsx, gerarZip } from './xlsx.js'
 
@@ -1129,4 +1129,20 @@ export async function laudosIndividuaisZip(pedidoId, aoAvancar) {
     aoAvancar?.(arquivos.length, pecas.length)
   }
   return { blob: await gerarZip(arquivos), nome: `Laudos individuais ${pedido.numero}.zip`, total: arquivos.length }
+}
+
+// Laudos individuais juntos num PDF para impressão (todos ou só os com anomalia).
+// Avisa as peças com anomalia que estão sem foto.
+export async function laudosIndividuaisPdf(pedidoId, { soAnomalia = false } = {}) {
+  const [pedido] = await db.list('pedidos', { id: pedidoId })
+  const pecas = (await db.list('pecas', { pedido_id: pedidoId }))
+    .filter((p) => (soAnomalia ? p.status === 'Ruim' : p.status === 'Boa' || p.status === 'Ruim'))
+    .sort((a, b) => (a.status === b.status ? a.serial.localeCompare(b.serial) : a.status === 'Ruim' ? -1 : 1))
+  if (!pecas.length) throw new Error(soAnomalia ? 'Nenhuma peça com anomalia neste pedido.' : 'Nenhuma peça analisada neste pedido.')
+  const fotos = {}
+  for (const p of pecas) { const l = fotosDe(p); if (l.length) fotos[p.id] = await Promise.all(l.map((f) => db.url(f).catch(() => null))) }
+  const cfg = await lerConfig()
+  const blob = await gerarLaudosIndividuaisPdf({ pedido, pecas, fotos, analista: cfg.assinatura_nome || cfg.analista_laudo || pedido.analista_nome, cargo: cfg.assinatura_cargo })
+  blob.semFoto = pecas.filter((p) => p.status === 'Ruim' && !fotosDe(p).length).map((p) => p.serial)
+  return { blob, nome: `${pedido.numero} - individuais${soAnomalia ? ' com anomalia' : ''}`, total: pecas.length }
 }

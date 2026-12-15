@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { useApp } from './contexto.jsx'
-import { interacoesDoAtendimento, urlArquivo, listar, adicionarAnexos, atualizarAtendimento, desfazerAnalise, gerarLaudo, laudoAtualizado, laudoCliente, laudoInterno, montarEmailResultado, relatorioCliente, salvarFotosPeca, laudoIndividual, laudosIndividuaisZip, reabrirAnalise, removerAnexo, voltarParaTratativa } from './lib/api.js'
+import { interacoesDoAtendimento, urlArquivo, listar, adicionarAnexos, atualizarAtendimento, desfazerAnalise, gerarLaudo, laudoAtualizado, laudoCliente, laudoInterno, montarEmailResultado, relatorioCliente, salvarFotosPeca, laudoIndividual, laudosIndividuaisZip, laudosIndividuaisPdf, reabrirAnalise, removerAnexo, voltarParaTratativa } from './lib/api.js'
 import { aguardandoIds, analiseFechada, atendimentoVazio, diasParado, fmtData, fmtDataHora, fotosDe, textoEsperada, totaisPorModelo } from './lib/regras.js'
 import { CamposAtendimento, EscolherAnexos } from './atendimento.jsx'
 import { backend } from './lib/backend.js'
@@ -159,6 +159,13 @@ export function mostrarLaudo(blob, nome, pedidoId) {
   window.dispatchEvent(new CustomEvent('sz-laudo', { detail: { blob, nome, pedidoId } }))
 }
 
+// Abre no visualizador os laudos individuais juntos (cada equipamento numa folha), prontos para imprimir.
+export async function abrirIndividuais(pedidoId, soAnomalia, aoMudar) {
+  aoMudar?.('Montando…')
+  try { const r = await laudosIndividuaisPdf(pedidoId, { soAnomalia }); mostrarLaudo(r.blob, r.nome) } catch (e) { avisar(e.message) }
+  aoMudar?.('')
+}
+
 export function VisualizadorLaudo() {
   const { user, recarregar } = useApp()
   const [pedido, setPedido] = useState(null) // { path?, blob?, nome, pedidoId? }
@@ -166,7 +173,12 @@ export function VisualizadorLaudo() {
   const [email, setEmail] = useState(false)
   const [arq, setArq] = useState(null) // { blob, previa, link }
   const [erro, setErro] = useState('')
+  const [montando, setMontando] = useState('')
+  const quadro = React.useRef(null)
   const online = backend.modo === 'online'
+  const imprimir = () => {
+    try { quadro.current.contentWindow.focus(); quadro.current.contentWindow.print() } catch { if (arq?.link) window.open(arq.link, '_blank') }
+  }
 
   useEffect(() => {
     const f = (e) => { setPedido(e.detail); setVersao('cliente') }
@@ -203,12 +215,12 @@ export function VisualizadorLaudo() {
           if (!urlGuardado) throw new Error('Arquivo do laudo não encontrado.')
           blob = await (await fetch(urlGuardado)).blob()
         }
-        const falhas = blob.fotosFalharam || []
+        const falhas = blob.fotosFalharam || [], semFoto = blob.semFoto || []
         blob = new Blob([blob], { type: 'application/pdf' })
         // Online, a pré-visualização usa o arquivo guardado; localmente, um link temporário.
         let previa = urlGuardado
         if (!online) { criado = URL.createObjectURL(blob); previa = criado }
-        if (vivo) setArq({ blob, previa, link: online ? urlGuardado : criado, falhas })
+        if (vivo) setArq({ blob, previa, link: online ? urlGuardado : criado, falhas, semFoto })
       } catch (e) { if (vivo) setErro(e.message) }
     })()
     return () => { vivo = false; if (criado) URL.revokeObjectURL(criado) }
@@ -238,13 +250,20 @@ export function VisualizadorLaudo() {
               <b>⚠ {arq.falhas.length} foto(s) não carregaram</b> e ficaram fora do laudo (ID {[...new Set(arq.falhas)].join(', ')}). Feche e abra o laudo de novo; se continuar, ponha a foto de novo pelo botão 📷 da peça.
             </div></div>
           )}
+          {arq.semFoto?.length > 0 && (
+            <div className="alerta warn" style={{ marginBottom: 10 }}><div>
+              <b>⚠ {arq.semFoto.length} peça(s) com anomalia sem foto:</b> ID {arq.semFoto.join(', ')}. Ponha as fotos pelo botão 📷 da peça (no detalhe do pedido) e monte de novo.
+            </div></div>
+          )}
           <div className="chips" style={{ marginBottom: 10 }}>
+            {arq.previa && <button className="btn primario" onClick={imprimir}>🖨 Imprimir</button>}
             <button className="btn laranja" onClick={() => baixarArquivo(arquivo, arq.blob)}>⬇ Baixar PDF</button>
             {arq.link && <a className="btn" href={arq.link} target="_blank" rel="noreferrer">Abrir em nova aba</a>}
-            {pedido.pedidoId && <button className="btn primario" onClick={() => setEmail(true)}>📧 E-mail do resultado</button>}
+            {pedido.pedidoId && <button className="btn" disabled={!!montando} title="Um laudo por equipamento com anomalia, cada um numa folha, com as fotos" onClick={() => abrirIndividuais(pedido.pedidoId, true, setMontando)}>{montando || '🖨 Individuais com anomalia'}</button>}
+            {pedido.pedidoId && <button className="btn" onClick={() => setEmail(true)}>📧 E-mail do resultado</button>}
           </div>
           {arq.previa
-            ? <iframe title="Laudo" src={arq.previa} style={{ width: '100%', height: '72vh', border: '1px solid var(--line)', borderRadius: 8 }} />
+            ? <iframe ref={quadro} title="Laudo" src={arq.previa} style={{ width: '100%', height: '72vh', border: '1px solid var(--line)', borderRadius: 8 }} />
             : <div className="alerta info">A versão interna não fica guardada no sistema: use <b>Baixar PDF</b> para abrir.</div>}
         </>
       )}
@@ -525,6 +544,8 @@ export function DetalhePedido({ pedido, onClose }) {
   const [fotosDaPeca, setFotosDaPeca] = useState(null)
   const [gerandoZip, setGerandoZip] = useState('')
   const analisadas = pecas.filter((p) => p.status === 'Boa' || p.status === 'Ruim')
+  const ruinsPed = pecas.filter((p) => p.status === 'Ruim').length
+  const [montando, setMontando] = useState('')
   const abrirIndividual = async (p) => { try { const r = await laudoIndividual(p.id); mostrarLaudo(r.blob, r.nome.replace(/^Laudo /, '').replace(/\.pdf$/, '')) } catch (e) { avisar('Não foi possível gerar o laudo: ' + e.message) } }
   const baixarZip = async () => {
     setGerandoZip('Gerando…')
@@ -564,8 +585,14 @@ export function DetalhePedido({ pedido, onClose }) {
         {analisadas.length > 0 && (
           <button className="btn" title="Problemas observados, tempo em campo de cada peça e as aptas para reutilização (PDF e planilha)" onClick={() => setVerRelatorio(true)}>📊 Relatório para o cliente</button>
         )}
+        {ruinsPed > 0 && (
+          <button className="btn laranja" disabled={!!montando} title="Um laudo por equipamento com anomalia, cada um numa folha, com as fotos: pronto para imprimir" onClick={() => abrirIndividuais(atual.id, true, setMontando)}>{montando || `🖨 Laudos individuais com anomalia (${ruinsPed})`}</button>
+        )}
         {analisadas.length > 1 && (
-          <button className="btn" disabled={!!gerandoZip} title="Um PDF por equipamento, todos numa pasta .zip (para abrir um laudo só, use o 📄 na linha da peça)" onClick={baixarZip}>{gerandoZip || '🗂 Laudos individuais (.zip)'}</button>
+          <button className="btn" disabled={!!montando} title="Um laudo por equipamento (todos), cada um numa folha, num PDF só para imprimir" onClick={() => abrirIndividuais(atual.id, false, setMontando)}>🖨 Individuais · todos ({analisadas.length})</button>
+        )}
+        {analisadas.length > 1 && (
+          <button className="btn" disabled={!!gerandoZip} title="Um PDF por equipamento, todos numa pasta .zip (para abrir um laudo só, use o 📄 na linha da peça)" onClick={baixarZip}>{gerandoZip || '🗂 Individuais em arquivos separados (.zip)'}</button>
         )}
         {atual.status === 'Análise concluída' && podeEditar && (
           <button className="btn" onClick={async () => { if (await confirmar('Reabrir a análise deste pedido?')) { await reabrirAnalise(user, atual.id); recarregar() } }}>Reabrir análise</button>

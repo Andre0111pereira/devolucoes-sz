@@ -44,8 +44,12 @@ const tamanhoImagem = (url) => new Promise((res) => { const i = new Image(); i.o
 // interno = false → versão para o cliente (relato, diagnóstico, descrição técnica, última comunicação e fotos).
 // interno = true  → versão curta (cabe em uma folha por equipamento) + decisão do Suporte e destino final.
 // fotos = { [id da peça]: [urls] }
-export async function gerarLaudoPdf({ pedido, pecas, fotos = {}, analista, cargo, interno = false }) {
-  const doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true })
+// docBase: monta este laudo no fim de um PDF já começado (laudos individuais juntos para impressão).
+export async function gerarLaudoPdf({ pedido, pecas, fotos = {}, analista, cargo, interno = false, docBase = null }) {
+  const doc = docBase || new jsPDF({ unit: 'mm', format: 'a4', compress: true })
+  if (docBase?.__usado) doc.addPage()
+  if (docBase) docBase.__usado = true
+  const primeira = doc.getNumberOfPages()
   const W = 210, M = 16, L = W - 2 * M, BASE = 297 - 16
   const CINZA = [95, 100, 112], TEXTO = [28, 32, 40], VERDE = [24, 120, 70], VERMELHO = [180, 40, 40]
   const C = interno ? 0.82 : 1 // o interno é mais compacto
@@ -265,13 +269,26 @@ export async function gerarLaudoPdf({ pedido, pecas, fotos = {}, analista, cargo
   doc.text(cargo || 'Analista responsável · Laboratório de Análise Técnica', cx, y + 9, { align: 'center' })
 
   // ---------------- Rodapé ----------------
+  // numeração própria de cada laudo (no PDF com vários laudos individuais, cada um conta as suas páginas)
   const total = doc.getNumberOfPages()
-  for (let i = 1; i <= total; i++) {
+  const ref = docBase && pecas.length === 1 ? ` · ID ${pecas[0].serial}` : ''
+  for (let i = primeira; i <= total; i++) {
     doc.setPage(i)
     doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(130)
-    doc.text(`Santos e Zanon · Tecnologia e Rastreamento · ${pedido.numero}${interno ? ' · USO INTERNO' : ''} · emitido em ${fmtData(new Date())}`, M, 297 - 8)
-    doc.text(`Página ${i} de ${total}`, W - M, 297 - 8, { align: 'right' })
+    doc.text(`Santos e Zanon · Tecnologia e Rastreamento · ${pedido.numero}${ref}${interno ? ' · USO INTERNO' : ''} · emitido em ${fmtData(new Date())}`, M, 297 - 8)
+    doc.text(`Página ${i - primeira + 1} de ${total - primeira + 1}`, W - M, 297 - 8, { align: 'right' })
   }
+  if (docBase) return { falhas }
+  const out = doc.output('blob')
+  out.fotosFalharam = falhas
+  return out
+}
+
+// Laudos individuais num PDF só, para imprimir: cada equipamento começa numa folha nova.
+export async function gerarLaudosIndividuaisPdf({ pedido, pecas, fotos = {}, analista, cargo }) {
+  const doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true })
+  const falhas = []
+  for (const p of pecas) falhas.push(...(await gerarLaudoPdf({ pedido, pecas: [p], fotos, analista, cargo, docBase: doc })).falhas)
   const out = doc.output('blob')
   out.fotosFalharam = falhas
   return out
