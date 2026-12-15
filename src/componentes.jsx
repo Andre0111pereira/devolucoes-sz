@@ -456,7 +456,7 @@ export function EmailResultado({ pedido, onClose }) {
   )
 }
 
-// Relatório para o cliente (PDF + planilha): problemas, tempo em campo e aptos para reutilização.
+// Relatório para o cliente (PDF + planilha): problemas, equipamentos analisados e aptos para reutilização.
 export function RelatorioCliente({ pedido, onClose }) {
   const [r, setR] = useState(null)
   const [erro, setErro] = useState('')
@@ -466,7 +466,7 @@ export function RelatorioCliente({ pedido, onClose }) {
   return (
     <Modal titulo={`Relatório para o cliente · ${pedido.numero}`} onClose={onClose} largura={900}>
       <div className="alerta info" style={{ marginBottom: 10, display: 'block' }}>
-        Problemas observados, tempo em campo de cada equipamento (da saída para a conta do cliente até a chegada ao laboratório)
+        Problemas observados, lista dos equipamentos analisados
         e os equipamentos aptos para reutilização. Baixe o PDF para enviar ao cliente; a planilha traz as mesmas linhas.
       </div>
       {erro && <div className="alerta bad">{erro}</div>}
@@ -583,7 +583,7 @@ export function DetalhePedido({ pedido, onClose }) {
           <button className="btn" title="E-mail do resultado pronto para colar no Outlook, com a planilha e o laudo" onClick={() => setVerEmail(true)}>📧 E-mail do resultado</button>
         )}
         {analisadas.length > 0 && (
-          <button className="btn" title="Problemas observados, tempo em campo de cada peça e as aptas para reutilização (PDF e planilha)" onClick={() => setVerRelatorio(true)}>📊 Relatório para o cliente</button>
+          <button className="btn" title="Problemas observados, equipamentos analisados e os aptos para reutilização (PDF e planilha)" onClick={() => setVerRelatorio(true)}>📊 Relatório para o cliente</button>
         )}
         {ruinsPed > 0 && (
           <button className="btn laranja" disabled={!!montando} title="Um laudo por equipamento com anomalia, cada um numa folha, com as fotos: pronto para imprimir" onClick={() => abrirIndividuais(atual.id, true, setMontando)}>{montando || `🖨 Laudos individuais com anomalia (${ruinsPed})`}</button>

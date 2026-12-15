@@ -1,8 +1,8 @@
-// Relatório para o cliente: problemas observados, tempo em campo de cada equipamento
+// Relatório para o cliente: problemas observados, lista dos equipamentos analisados
 // (saída para a conta do cliente → chegada ao laboratório) e equipamentos aptos para reutilização.
 import { jsPDF } from 'jspdf'
 import { logoRecortado } from './laudo.js'
-import { diasEmCampo, fmtData, textoTempoCampo } from './regras.js'
+import { fmtData } from './regras.js'
 import { gerarXlsxAbas } from './xlsx.js'
 
 const AZUL = [22, 38, 84], CINZA = [95, 100, 112], TEXTO = [28, 32, 40]
@@ -11,19 +11,15 @@ const FUNDO_VERDE = [232, 246, 238], FUNDO_VERMELHO = [251, 236, 236]
 
 const semPonto = (t) => String(t || '').trim().replace(/[.;:\s]+$/, '')
 // data só com o dia (ex.: data de saída '2025-03-10'), sem passar por fuso horário
-const dataDia = (d) => { if (!d) return '—'; const m = String(d).match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? `${m[3]}/${m[2]}/${m[1]}` : fmtData(d) }
 const problemasDe = (p) => (Array.isArray(p.defeitos) && p.defeitos.length ? p.defeitos : p.problema ? [semPonto(p.problema)] : ['Não especificado'])
-const media = (l) => (l.length ? Math.round(l.reduce((a, b) => a + b, 0) / l.length) : null)
 
 export async function gerarRelatorioCliente({ pedido, pecas, naoRecebidas = [], saidas = {}, assinatura = {} }) {
   const linhas = pecas
     .map((p) => {
-      const dias = diasEmCampo(saidas[p.serial], p.recebido_em)
-      return { p, boa: p.status === 'Boa', saida: saidas[p.serial] || null, dias, problemas: p.status === 'Ruim' ? problemasDe(p) : [] }
+      return { p, boa: p.status === 'Boa', problemas: p.status === 'Ruim' ? problemasDe(p) : [] }
     })
     .sort((a, b) => (a.boa === b.boa ? a.p.serial.localeCompare(b.p.serial) : a.boa ? 1 : -1))
   const boas = linhas.filter((l) => l.boa), ruins = linhas.filter((l) => !l.boa)
-  const comDias = linhas.filter((l) => l.dias != null)
   const contagem = {}
   for (const l of ruins) for (const d of l.problemas) contagem[d] = (contagem[d] || 0) + 1
   const problemas = Object.entries(contagem).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
@@ -113,9 +109,8 @@ export async function gerarRelatorioCliente({ pedido, pecas, naoRecebidas = [], 
     ['EQUIPAMENTOS ANALISADOS', String(linhas.length), TEXTO, [244, 245, 249]],
     ['APTOS PARA REUTILIZAÇÃO', String(boas.length), VERDE, FUNDO_VERDE],
     ['COM ANOMALIA', String(ruins.length), VERMELHO, FUNDO_VERMELHO],
-    ['TEMPO MÉDIO EM CAMPO', media(comDias.map((l) => l.dias)) != null ? `${media(comDias.map((l) => l.dias))} dias` : '—', AZUL, [236, 240, 250]],
   ]
-  const kw = (L - 9) / 4
+  const kw = (L - 6) / 3
   kpis.forEach(([rot, val, cor, fundo], i) => {
     const x = M + i * (kw + 3)
     doc.setFillColor(...fundo); doc.roundedRect(x, y, kw, 19, 1.8, 1.8, 'F')
@@ -126,8 +121,7 @@ export async function gerarRelatorioCliente({ pedido, pecas, naoRecebidas = [], 
 
   const pct = (n) => (linhas.length ? Math.round((n / linhas.length) * 100) : 0)
   paragrafo(`Este relatório reúne o resultado da análise técnica dos equipamentos do pedido ${pedido.numero}: os problemas observados, ` +
-    'o tempo que cada equipamento ficou em campo (da saída para a conta do cliente até a chegada ao nosso laboratório) ' +
-    'e os equipamentos aprovados, que estão aptos para reutilização.')
+    'a lista dos equipamentos analisados e os equipamentos aprovados, que estão aptos para reutilização.')
   if (linhas.length) {
     paragrafo(`Dos ${linhas.length} equipamentos analisados, ${ruins.length} (${pct(ruins.length)}%) apresentaram anomalia e ` +
       `${boas.length} (${pct(boas.length)}%) não apresentaram anomalia nos testes e estão aptos para reutilização.`, { estilo: 'bold' })
@@ -153,27 +147,16 @@ export async function gerarRelatorioCliente({ pedido, pecas, naoRecebidas = [], 
     }
   } else paragrafo('Nenhum equipamento apresentou anomalia na análise.', { cor: VERDE, estilo: 'bold' })
 
-  // 2. Tempo em campo
+  // 2. Lista dos equipamentos analisados
   n++
-  secao(`${n}. Tempo em campo de cada equipamento`)
-  paragrafo('Entrou na conta: data de saída do equipamento para o cliente. Chegou ao laboratório: data em que o equipamento foi recebido e registrado no nosso laboratório.', { cor: CINZA, tam: 8.4 })
+  secao(`${n}. Equipamentos analisados`)
   tabela([
-    { t: 'Nº', w: 8, v: (d, i) => String(i + 1) },
-    { t: 'ID', w: 28, v: (d) => d.p.serial, negrito: true },
-    { t: 'Modelo', w: 19, v: (d) => d.p.modelo },
-    { t: 'Entrou na conta', w: 24, v: (d) => dataDia(d.saida) },
-    { t: 'Chegou ao laboratório', w: 24, v: (d) => (d.p.recebido_em ? fmtData(d.p.recebido_em) : '—') },
-    { t: 'Tempo em campo', w: 36, v: (d) => textoTempoCampo(d.dias) },
-    { t: 'Resultado', w: L - 139, v: (d) => (d.boa ? 'Apto para reutilização' : 'Com anomalia'), negrito: true, cor: (d) => (d.boa ? VERDE : VERMELHO) },
+    { t: 'Nº', w: 10, v: (d, i) => String(i + 1) },
+    { t: 'ID', w: 36, v: (d) => d.p.serial, negrito: true },
+    { t: 'Modelo', w: 26, v: (d) => d.p.modelo },
+    { t: 'Chegou ao laboratório', w: 40, v: (d) => (d.p.recebido_em ? fmtData(d.p.recebido_em) : '—') },
+    { t: 'Resultado', w: L - 112, v: (d) => (d.boa ? 'Apto para reutilização' : 'Com anomalia'), negrito: true, cor: (d) => (d.boa ? VERDE : VERMELHO) },
   ], linhas)
-  if (comDias.length) {
-    const ds = comDias.map((l) => l.dias)
-    const mr = media(ruins.filter((l) => l.dias != null).map((l) => l.dias)), mb = media(boas.filter((l) => l.dias != null).map((l) => l.dias))
-    paragrafo(`Tempo médio em campo: ${media(ds)} dias · menor: ${Math.min(...ds)} dias · maior: ${Math.max(...ds)} dias` +
-      `${mr != null ? ` · com anomalia: ${mr} dias em média` : ''}${mb != null ? ` · aptos: ${mb} dias em média` : ''}.`, { tam: 8.8 })
-  }
-  const semSaida = linhas.filter((l) => !l.saida).length
-  if (semSaida) paragrafo(`${semSaida} equipamento(s) sem data de saída registrada no nosso cadastro: tempo em campo não calculado.`, { cor: CINZA, tam: 8, estilo: 'italic' })
 
   // 3. Aptos para reutilização
   n++
@@ -181,10 +164,9 @@ export async function gerarRelatorioCliente({ pedido, pecas, naoRecebidas = [], 
   if (boas.length) {
     paragrafo('Equipamentos testados e aprovados, sem anomalia: estão em condições de voltar a uso.', { tam: 9 })
     tabela([
-      { t: 'ID', w: 34, v: (d) => d.p.serial, negrito: true },
-      { t: 'Modelo', w: 24, v: (d) => d.p.modelo },
-      { t: 'Tempo em campo', w: 40, v: (d) => textoTempoCampo(d.dias) },
-      { t: 'Testes realizados', w: L - 98, v: (d) => (Array.isArray(d.p.testes) && d.p.testes.length ? d.p.testes.join(', ') : 'Testes de funcionamento'), alinha: 'left' },
+      { t: 'ID', w: 40, v: (d) => d.p.serial, negrito: true },
+      { t: 'Modelo', w: 30, v: (d) => d.p.modelo },
+      { t: 'Testes realizados', w: L - 70, v: (d) => (Array.isArray(d.p.testes) && d.p.testes.length ? d.p.testes.join(', ') : 'Testes de funcionamento'), alinha: 'left' },
     ], boas, { cabecalhoCor: VERDE, fundo: (d, i) => (i % 2 ? [244, 251, 247] : [255, 255, 255]) })
   } else paragrafo('Nenhum equipamento deste pedido está apto para reutilização.', { cor: CINZA })
 
@@ -227,10 +209,10 @@ export async function gerarRelatorioCliente({ pedido, pecas, naoRecebidas = [], 
   const xlsx = gerarXlsxAbas([
     {
       aba: 'Equipamentos',
-      larguras: [16, 10, 16, 20, 14, 26, 24, 50, 30, 50],
+      larguras: [16, 10, 20, 24, 50, 30, 50],
       linhas: [
-        ['ID', 'MODELO', 'ENTROU NA CONTA', 'CHEGOU AO LABORATÓRIO', 'DIAS EM CAMPO', 'TEMPO EM CAMPO', 'RESULTADO', 'PROBLEMA OBSERVADO', 'CAUSA PROVÁVEL', 'DESCRIÇÃO TÉCNICA'],
-        ...linhas.map((l) => [l.p.serial, l.p.modelo, dataDia(l.saida), l.p.recebido_em ? fmtData(l.p.recebido_em) : '—', l.dias ?? '', textoTempoCampo(l.dias),
+        ['ID', 'MODELO', 'CHEGOU AO LABORATÓRIO', 'RESULTADO', 'PROBLEMA OBSERVADO', 'CAUSA PROVÁVEL', 'DESCRIÇÃO TÉCNICA'],
+        ...linhas.map((l) => [l.p.serial, l.p.modelo, l.p.recebido_em ? fmtData(l.p.recebido_em) : '—',
           l.boa ? 'Apto para reutilização' : 'Com anomalia', l.problemas.join('; '), l.p.causa || '', semPonto(l.p.parecer)]),
       ],
     },
