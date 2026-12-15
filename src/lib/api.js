@@ -1146,3 +1146,9 @@ export async function laudosIndividuaisPdf(pedidoId, { soAnomalia = false } = {}
   blob.semFoto = pecas.filter((p) => p.status === 'Ruim' && !fotosDe(p).length).map((p) => p.serial)
   return { blob, nome: `${pedido.numero} - individuais${soAnomalia ? ' com anomalia' : ''}`, total: pecas.length }
 }
+
+// Separação física concluída: todas as peças do pedido foram bipadas na tela "Separação para envio".
+export async function registrarSeparacao(user, pedidoId, resumo) {
+  const [pedido] = await db.list('pedidos', { id: pedidoId })
+  await auditar(user, `Fechou a separação do pedido ${pedido?.numero || ''}: ${resumo.logistica} para a Logística, ${resumo.manutencao} para a Manutenção${resumo.outros ? `, ${resumo.outros} outro(s) destino(s)` : ''}`, 'pedido', pedidoId, resumo)
+}

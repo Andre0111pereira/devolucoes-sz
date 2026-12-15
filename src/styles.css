@@ -309,3 +309,5 @@ mark.achado { background: #fde68a; color: inherit; border-radius: 3px; padding: 
 .separacao-resultado { border: 3px solid; border-radius: 14px; padding: 18px 22px; margin-top: 14px; }
 .separacao-destino { font-size: 40px; font-weight: 800; letter-spacing: .5px; line-height: 1.1; }
 @media (max-width: 700px) { .separacao-destino { font-size: 28px; } }
+.barra-sep { height: 10px; background: #e5e7eb; border-radius: 6px; overflow: hidden; }
+.barra-sep > div { height: 100%; transition: width .3s; }

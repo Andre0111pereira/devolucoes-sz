@@ -5,6 +5,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useApp } from '../contexto.jsx'
 import { ENVIOS, envioDaPeca, fmtDataHora, normalizarId, pecaMaisRecente } from '../lib/regras.js'
 import { gerarXlsxAbas } from '../lib/xlsx.js'
+import { registrarSeparacao } from '../lib/api.js'
 import { baixarArquivo, confirmar } from '../lib/dialogos.js'
 
 const CHAVE = 'sz_separacao'
@@ -26,11 +27,13 @@ const resultadoDe = (peca) => (!peca ? '—' : peca.status === 'Boa' ? 'Sem anom
 const problemaDe = (peca) => (peca?.status === 'Ruim' ? (Array.isArray(peca.defeitos) && peca.defeitos.length ? peca.defeitos.join('; ') : peca.problema || '') : '')
 
 export default function Separacao() {
-  const { dados } = useApp()
+  const { dados, user } = useApp()
   const [lista, setLista] = useState(ler)
   const [leitura, setLeitura] = useState('')
   const [ultimo, setUltimo] = useState(null)
   const [filtro, setFiltro] = useState('todas')
+  const [conferir, setConferir] = useState('') // id do pedido em conferência
+  const [fechando, setFechando] = useState(false)
   const campo = useRef(null)
   useEffect(() => { try { localStorage.setItem(CHAVE, JSON.stringify(lista)) } catch { /* sem armazenamento */ } }, [lista])
   useEffect(() => { campo.current?.focus() }, [])
@@ -44,16 +47,19 @@ export default function Separacao() {
     for (const serial of ids) {
       const ja = novos.find((x) => x.serial === serial)
       if (ja) { ult = { ...ja, repetido: true }; continue }
-      const peca = pecaMaisRecente(dados.pecas, serial)
+      // ID que passou por mais de um pedido: vale o pedido em conferência, se a peça for dele
+      const daConferencia = conferir ? dados.pecas.find((p) => p.pedido_id === conferir && p.serial === serial && p.status !== 'Esperada') : null
+      const peca = daConferencia || pecaMaisRecente(dados.pecas, serial)
       const pedido = peca?.pedido_id ? dados.pedidos.find((p) => p.id === peca.pedido_id) : null
       const lote = !pedido && peca?.lote_sc_id ? dados.lotesSc.find((l) => l.id === peca.lote_sc_id) : null
       const item = {
-        serial, envio: envioDaPeca(peca), modelo: peca?.modelo || '—', pedido: pedido?.numero || lote?.numero || '—',
+        serial, envio: envioDaPeca(peca), modelo: peca?.modelo || '—', pedido: pedido?.numero || lote?.numero || '—', pedidoId: pedido?.id || null,
         cliente: pedido?.cliente || lote?.cliente || '—', resultado: resultadoDe(peca), problema: problemaDe(peca), em: new Date().toISOString(),
       }
       novos = [item, ...novos]; ult = item
     }
     setLista(novos); setUltimo(ult)
+    if (ult?.pedidoId) setConferir(ult.pedidoId)
     bipe(ult && !ult.repetido && (ult.envio === 'logistica' || ult.envio === 'manutencao'))
     campo.current?.focus()
   }
@@ -65,10 +71,44 @@ export default function Separacao() {
   }, [lista])
   const visiveis = lista.filter((x) => filtro === 'todas' || (filtro === 'outros' ? OUTROS.includes(x.envio) : x.envio === filtro))
 
-  const gerarExcel = () => {
+  // ---- Conferência por pedido: todas as peças recebidas do pedido precisam ser bipadas ----
+  const pedidoDoItem = (x) => x.pedidoId || dados.pedidos.find((p) => p.numero === x.pedido)?.id || null
+  const conferencia = (pedidoId) => {
+    const pedido = dados.pedidos.find((p) => p.id === pedidoId)
+    if (!pedido) return null
+    const pecas = dados.pecas.filter((p) => p.pedido_id === pedidoId && p.status !== 'Esperada').sort((a, b) => a.serial.localeCompare(b.serial))
+    const bipadas = new Set(lista.map((x) => x.serial))
+    const faltam = pecas.filter((p) => !bipadas.has(p.serial))
+    return { pedido, total: pecas.length, separadas: pecas.length - faltam.length, faltam }
+  }
+  const pedidosNaLista = [...new Set(lista.map(pedidoDoItem).filter(Boolean))]
+  const conf = conferir ? conferencia(conferir) : null
+  const completo = conf && conf.total > 0 && conf.faltam.length === 0
+
+  const nomeArquivo = (prefixo) => { const d = new Date(), z = (n) => String(n).padStart(2, '0'); return `${prefixo} ${z(d.getDate())}-${z(d.getMonth() + 1)}-${d.getFullYear()} ${z(d.getHours())}h${z(d.getMinutes())}.xlsx` }
+
+  // Fecha a separação do pedido: só com todas as peças bipadas. Gera o Excel do pedido,
+  // registra na auditoria e tira as peças dele da lista.
+  const fecharPedido = async () => {
+    if (!completo) return
+    const doPedido = new Set(dados.pecas.filter((p) => p.pedido_id === conf.pedido.id && p.status !== 'Esperada').map((p) => p.serial))
+    const itens = lista.filter((x) => doPedido.has(x.serial))
+    const resumo = { logistica: itens.filter((x) => x.envio === 'logistica').length, manutencao: itens.filter((x) => x.envio === 'manutencao').length }
+    resumo.outros = itens.length - resumo.logistica - resumo.manutencao
+    if (!(await confirmar(`Fechar a separação do ${conf.pedido.numero}? ${resumo.logistica} para a Logística, ${resumo.manutencao} para a Manutenção${resumo.outros ? `, ${resumo.outros} outro(s)` : ''}. O Excel do pedido será baixado.`))) return
+    setFechando(true)
+    try {
+      baixarArquivo(nomeArquivo(`Separacao ${conf.pedido.numero}`), planilha(itens))
+      await registrarSeparacao(user, conf.pedido.id, resumo)
+      setLista(lista.filter((x) => !doPedido.has(x.serial)))
+      setUltimo(null); setConferir('')
+    } finally { setFechando(false) }
+  }
+
+  const planilha = (itensBase) => {
     const cab = ['Nº', 'ID', 'MODELO', 'ENVIAR PARA', 'PEDIDO', 'CLIENTE', 'RESULTADO DA ANÁLISE', 'PROBLEMA OBSERVADO', 'BIPADO EM']
     const larguras = [6, 16, 11, 22, 16, 30, 22, 44, 18]
-    const ordem = [...lista].reverse() // na ordem em que foram bipadas
+    const ordem = [...itensBase].reverse() // na ordem em que foram bipadas
     const linhas = (l) => [cab, ...l.map((x, i) => [i + 1, x.serial, x.modelo, ENVIOS[x.envio].nome, x.pedido, x.cliente, x.resultado, x.problema, fmtDataHora(x.em)])]
     const abas = [
       { aba: 'Logística (reutilização)', linhas: linhas(ordem.filter((x) => x.envio === 'logistica')), larguras },
@@ -77,8 +117,12 @@ export default function Separacao() {
     const outros = ordem.filter((x) => OUTROS.includes(x.envio))
     if (outros.length) abas.push({ aba: 'Outros destinos', linhas: linhas(outros), larguras })
     abas.push({ aba: 'Todas', linhas: linhas(ordem), larguras })
-    const d = new Date(), z = (n) => String(n).padStart(2, '0')
-    baixarArquivo(`Separacao ${z(d.getDate())}-${z(d.getMonth() + 1)}-${d.getFullYear()} ${z(d.getHours())}h${z(d.getMinutes())}.xlsx`, gerarXlsxAbas(abas))
+    return gerarXlsxAbas(abas)
+  }
+  const gerarExcel = async () => {
+    const incompletos = pedidosNaLista.map(conferencia).filter((c) => c && c.faltam.length)
+    if (incompletos.length && !(await confirmar(`Ainda faltam peças: ${incompletos.map((c) => `${c.pedido.numero} (faltam ${c.faltam.length})`).join(', ')}. Gerar o Excel mesmo assim?`))) return
+    baixarArquivo(nomeArquivo('Separacao'), planilha(lista))
   }
 
   const info = ultimo ? ENVIOS[ultimo.envio] : null
@@ -106,6 +150,42 @@ export default function Separacao() {
               {ultimo.problema && <div style={{ marginTop: 4 }}>Problema: <b>{ultimo.problema}</b></div>}
             </div>
           </div>
+        )}
+      </div>
+
+      <div className="card">
+        <div className="linha-titulo" style={{ flexWrap: 'wrap', gap: 8 }}>
+          <h3 style={{ margin: 0 }}>Conferência do pedido</h3>
+          <select value={conferir} onChange={(e) => setConferir(e.target.value)} style={{ maxWidth: 360 }}>
+            <option value="">Escolha o pedido (ou bipe uma peça dele)</option>
+            {pedidosNaLista.map((id) => { const c = conferencia(id); return c && <option key={id} value={id}>{c.pedido.numero} · {c.pedido.cliente} · {c.separadas}/{c.total}</option> })}
+            {dados.pedidos.filter((p) => !pedidosNaLista.includes(p.id) && ['Análise concluída', 'Aguardando destinação', 'Finalizado'].includes(p.status))
+              .sort((a, b) => String(b.concluido_em || '').localeCompare(String(a.concluido_em || ''))).slice(0, 60)
+              .map((p) => <option key={p.id} value={p.id}>{p.numero} · {p.cliente}</option>)}
+          </select>
+        </div>
+        {!conf ? <div className="muted">Bipe uma peça ou escolha o pedido para ver quantas já foram separadas e quais faltam.</div> : (
+          <>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', margin: '6px 0 8px' }}>
+              <div style={{ fontSize: 22, fontWeight: 800, color: completo ? 'var(--ok)' : 'var(--warn)' }}>{conf.separadas} de {conf.total} separadas</div>
+              <span className="muted">{conf.pedido.numero} · {conf.pedido.cliente}</span>
+              <button className="btn ok" style={{ marginLeft: 'auto' }} disabled={!completo || fechando}
+                title={completo ? 'Gera o Excel do pedido e registra a separação' : `Só fecha com todas bipadas: faltam ${conf.faltam.length}`}
+                onClick={fecharPedido}>{fechando ? 'Fechando…' : completo ? '✓ Fechar separação do pedido' : `🔒 Faltam ${conf.faltam.length} para fechar`}</button>
+            </div>
+            <div className="barra-sep"><div style={{ width: `${conf.total ? Math.round((conf.separadas / conf.total) * 100) : 0}%`, background: completo ? 'var(--ok)' : 'var(--warn)' }} /></div>
+            {conf.faltam.length > 0 ? (
+              <div className="tabela-rolagem" style={{ marginTop: 10 }}>
+                <table>
+                  <thead><tr><th>Falta bipar</th><th>Modelo</th><th>Vai para</th><th>Resultado</th></tr></thead>
+                  <tbody>{conf.faltam.map((p) => { const e = envioDaPeca(p); return (
+                    <tr key={p.id}><td className="mono"><b>{p.serial}</b></td><td>{p.modelo}</td>
+                      <td><span className={'badge ' + COR[ENVIOS[e].cor][2]}>{ENVIOS[e].nome}</span></td><td>{resultadoDe(p)}</td></tr>
+                  ) })}</tbody>
+                </table>
+              </div>
+            ) : <div className="alerta ok" style={{ marginTop: 10 }}><div>Todas as peças deste pedido foram bipadas. Pode fechar a separação.</div></div>}
+          </>
         )}
       </div>
 
