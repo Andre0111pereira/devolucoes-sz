@@ -792,11 +792,17 @@ async function montarLaudo(pedidoId, analista, interno) {
   const pecas = await db.list('pecas', { pedido_id: pedidoId })
   const ruins = pecas.filter((p) => p.status === 'Ruim')
   const fotos = {}
-  for (const p of pecas) { const lista = fotosDe(p); if (lista.length) fotos[p.id] = await Promise.all(lista.map((f) => db.url(f))) }
+  // foto que não existe mais no armazenamento não impede o laudo: entra como falha (aviso a quem abriu)
+  for (const p of pecas) { const lista = fotosDe(p); if (lista.length) fotos[p.id] = await Promise.all(lista.map((f) => db.url(f).catch(() => null))) }
   // Quem assina o laudo: nome e cargo definidos em Configurações.
   const cfg = await lerConfig()
   const blob = await gerarLaudoPdf({ pedido, pecas, fotos, analista: cfg.assinatura_nome || cfg.analista_laudo || analista || pedido.analista_nome, cargo: cfg.assinatura_cargo, interno })
   return { pedido, pecas, ruins, blob, formato: FORMATO_LAUDO }
+}
+
+// Laudo para o cliente montado na hora, com as fotos e os dados atuais (sem gravar).
+export async function laudoCliente(pedidoId) {
+  return (await montarLaudo(pedidoId, null, false)).blob
 }
 
 export async function laudoInterno(pedidoId) {
@@ -1105,7 +1111,7 @@ export async function salvarFotosPeca(user, peca, fotosManter = [], fotosNovas =
 // Mesmo laudo do pedido, mas só com a ficha de um equipamento. Gerado na hora, com os dados atuais.
 async function laudoDe(pedido, peca, cfg) {
   const lista = fotosDe(peca)
-  const fotos = lista.length ? { [peca.id]: await Promise.all(lista.map((f) => db.url(f))) } : {}
+  const fotos = lista.length ? { [peca.id]: await Promise.all(lista.map((f) => db.url(f).catch(() => null))) } : {}
   return gerarLaudoPdf({ pedido, pecas: [peca], fotos, analista: cfg.assinatura_nome || cfg.analista_laudo || pedido.analista_nome, cargo: cfg.assinatura_cargo })
 }
 export async function laudoIndividual(pecaId) {

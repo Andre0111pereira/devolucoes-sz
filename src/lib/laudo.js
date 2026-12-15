@@ -49,6 +49,7 @@ export async function gerarLaudoPdf({ pedido, pecas, fotos = {}, analista, cargo
   const W = 210, M = 16, L = W - 2 * M, BASE = 297 - 16
   const CINZA = [95, 100, 112], TEXTO = [28, 32, 40], VERDE = [24, 120, 70], VERMELHO = [180, 40, 40]
   const C = interno ? 0.82 : 1 // o interno é mais compacto
+  const falhas = [] // IDs com foto que não carregou
   let y = M
 
   const semPonto = (t) => String(t || '').trim().replace(/[.;:\s]+$/, '')
@@ -182,8 +183,11 @@ export async function gerarLaudoPdf({ pedido, pecas, fotos = {}, analista, cargo
       // fotos carregadas antes, para a ficha e a primeira linha de fotos ficarem na mesma página
       const imgs = []
       for (const u of fotos[p.id] || []) {
-        const d = await paraDataUrl(u).catch(() => null)
-        if (d) imgs.push({ d, dim: await tamanhoImagem(d) })
+        // tenta duas vezes; se a foto não carregar, o laudo sai sem ela e avisa quem abriu
+        const d = u ? await paraDataUrl(u).catch(() => paraDataUrl(u)).catch(() => null) : null
+        const dim = d ? await tamanhoImagem(d) : null
+        if (d && dim) imgs.push({ d, dim })
+        else falhas.push(p.serial)
       }
       // fotos ao lado do texto, dentro da ficha: uma foto maior quando é só uma (laudo do cliente), senão duas por linha
       const PX = M + L * FR, PW = L * (1 - FR) - 4
@@ -268,5 +272,7 @@ export async function gerarLaudoPdf({ pedido, pecas, fotos = {}, analista, cargo
     doc.text(`Santos e Zanon · Tecnologia e Rastreamento · ${pedido.numero}${interno ? ' · USO INTERNO' : ''} · emitido em ${fmtData(new Date())}`, M, 297 - 8)
     doc.text(`Página ${i} de ${total}`, W - M, 297 - 8, { align: 'right' })
   }
-  return doc.output('blob')
+  const out = doc.output('blob')
+  out.fotosFalharam = falhas
+  return out
 }

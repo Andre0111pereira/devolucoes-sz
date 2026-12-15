@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { useApp } from './contexto.jsx'
-import { interacoesDoAtendimento, urlArquivo, listar, adicionarAnexos, atualizarAtendimento, desfazerAnalise, gerarLaudo, laudoAtualizado, laudoInterno, montarEmailResultado, relatorioCliente, salvarFotosPeca, laudoIndividual, laudosIndividuaisZip, reabrirAnalise, removerAnexo, voltarParaTratativa } from './lib/api.js'
+import { interacoesDoAtendimento, urlArquivo, listar, adicionarAnexos, atualizarAtendimento, desfazerAnalise, gerarLaudo, laudoAtualizado, laudoCliente, laudoInterno, montarEmailResultado, relatorioCliente, salvarFotosPeca, laudoIndividual, laudosIndividuaisZip, reabrirAnalise, removerAnexo, voltarParaTratativa } from './lib/api.js'
 import { aguardandoIds, analiseFechada, atendimentoVazio, diasParado, fmtData, fmtDataHora, fotosDe, textoEsperada, totaisPorModelo } from './lib/regras.js'
 import { CamposAtendimento, EscolherAnexos } from './atendimento.jsx'
 import { backend } from './lib/backend.js'
@@ -184,11 +184,17 @@ export function VisualizadorLaudo() {
         if (versao === 'interna') blob = await laudoInterno(pedido.pedidoId)
         else {
           if (pedido.pedidoId) {
-            // laudo guardado em formato antigo: refaz no formato atual antes de mostrar
-            const novo = await laudoAtualizado(user, pedido.pedidoId)
-            if (novo) { blob = novo; recarregar() }
-            const [p] = await listar('pedidos', { id: pedido.pedidoId })
-            caminho = p?.laudo_path || caminho
+            // Sempre montado na hora, com as fotos e os dados atuais. Laboratório e Gestão também
+            // atualizam o laudo guardado; o Suporte só vê (não grava).
+            if (online) {
+              const novo = await laudoAtualizado(user, pedido.pedidoId)
+              if (novo) { blob = novo; recarregar() }
+              const [p] = await listar('pedidos', { id: pedido.pedidoId })
+              caminho = p?.laudo_path || caminho
+            } else {
+              blob = user.perfil === 'suporte' ? await laudoCliente(pedido.pedidoId) : await gerarLaudo(user, pedido.pedidoId)
+              caminho = null
+            }
           }
           blob = blob || pedido.blob
         }
@@ -197,11 +203,12 @@ export function VisualizadorLaudo() {
           if (!urlGuardado) throw new Error('Arquivo do laudo não encontrado.')
           blob = await (await fetch(urlGuardado)).blob()
         }
+        const falhas = blob.fotosFalharam || []
         blob = new Blob([blob], { type: 'application/pdf' })
         // Online, a pré-visualização usa o arquivo guardado; localmente, um link temporário.
         let previa = urlGuardado
         if (!online) { criado = URL.createObjectURL(blob); previa = criado }
-        if (vivo) setArq({ blob, previa, link: online ? urlGuardado : criado })
+        if (vivo) setArq({ blob, previa, link: online ? urlGuardado : criado, falhas })
       } catch (e) { if (vivo) setErro(e.message) }
     })()
     return () => { vivo = false; if (criado) URL.revokeObjectURL(criado) }
@@ -226,6 +233,11 @@ export function VisualizadorLaudo() {
       {!arq && !erro && <div className="vazio">Carregando o laudo…</div>}
       {arq && (
         <>
+          {arq.falhas?.length > 0 && (
+            <div className="alerta warn" style={{ marginBottom: 10 }}><div>
+              <b>⚠ {arq.falhas.length} foto(s) não carregaram</b> e ficaram fora do laudo (ID {[...new Set(arq.falhas)].join(', ')}). Feche e abra o laudo de novo; se continuar, ponha a foto de novo pelo botão 📷 da peça.
+            </div></div>
+          )}
           <div className="chips" style={{ marginBottom: 10 }}>
             <button className="btn laranja" onClick={() => baixarArquivo(arquivo, arq.blob)}>⬇ Baixar PDF</button>
             {arq.link && <a className="btn" href={arq.link} target="_blank" rel="noreferrer">Abrir em nova aba</a>}
