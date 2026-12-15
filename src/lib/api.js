@@ -3,7 +3,7 @@ import { backend as db } from './backend.js'
 import { CAMPOS_ATENDIMENTO, CATEGORIAS_ATD, DIAG_PADRAO, atdEncerrado, DESTINOS_FINAIS, linhasDe, analiseFechada, calcularStatus, fotosDe, fmtData, modeloPorId, reduzirImagem, verificarGarantia, NAO_IDENTIFICADO } from './regras.js'
 import { gerarLaudoPdf } from './laudo.js'
 import { assuntoResultado, linhasPlanilha, montarHtmlResultado } from './emailResultado.js'
-import { gerarXlsx } from './xlsx.js'
+import { gerarXlsx, gerarZip } from './xlsx.js'
 
 const agora = () => new Date().toISOString()
 
@@ -655,8 +655,16 @@ async function garantirInicioAnalise(user, pedidoId) {
 
 export async function marcarBoas(user, pedidoId, pecaIds) {
   await garantirInicioAnalise(user, pedidoId)
+  // As fotos ficam: peça sem anomalia também leva as fotos ao laudo (inclusive as da análise em andamento).
+  for (const p of await db.list('pecas', { id: pecaIds })) {
+    const doRascunho = p.analise_rascunho?.fotos || []
+    if (doRascunho.length) {
+      const fotos = [...new Set([...fotosDe(p), ...doRascunho])]
+      await db.update('pecas', p.id, { fotos, foto_path: fotos[0] || null })
+    }
+  }
   await db.updateMany('pecas', pecaIds, {
-    status: 'Boa', problema: null, foto_path: null, fotos: [],
+    status: 'Boa', problema: null,
     analisado_em: agora(), analisado_por_nome: user.nome, analise_rascunho: null,
   })
   await completarComunicacao(await db.list('pecas', { id: pecaIds }))
@@ -681,7 +689,14 @@ export async function salvarRascunhoAnalise(user, peca, rascunho, fotosNovas = [
 }
 
 // Concluir uma peça como boa a partir da ficha de análise (guarda os testes feitos e a descrição).
-export async function marcarBoaComDados(user, peca, { testes = [], parecer, ultima_comunicacao }) {
+export async function marcarBoaComDados(user, peca, { testes = [], parecer, ultima_comunicacao, fotosManter = [], fotosNovas = [] }) {
+  const fotos = [...fotosManter]
+  let i = 0
+  for (const f of fotosNovas) {
+    const blob = await reduzirImagem(f)
+    fotos.push(await db.upload(`fotos/${peca.pedido_id}/${peca.serial}-${Date.now()}-${i++}.jpg`, blob, 'image/jpeg'))
+  }
+  await db.update('pecas', peca.id, { analise_rascunho: null, fotos, foto_path: fotos[0] || null })
   await marcarBoas(user, peca.pedido_id, [peca.id])
   await db.update('pecas', peca.id, { testes, defeitos: [], parecer: parecer?.trim() || null, ...(ultima_comunicacao ? { ultima_comunicacao } : {}) })
 }
@@ -1069,4 +1084,43 @@ export async function relatorioCliente(pedidoId) {
   const { gerarRelatorioCliente } = await import('./relatorioCliente.js')
   return gerarRelatorioCliente({ pedido, pecas, naoRecebidas: todas.filter((p) => p.status === 'Esperada'),
     saidas: Object.fromEntries(saidas.map((s) => [s.serial, s.data_saida])), assinatura: { nome: cfg.assinatura_nome, cargo: cfg.assinatura_cargo } })
+}
+
+// Fotos de uma peça já analisada (ex.: sem anomalia). O laudo guardado é refeito com as fotos novas.
+export async function salvarFotosPeca(user, peca, fotosManter = [], fotosNovas = []) {
+  const fotos = [...fotosManter]
+  let i = 0
+  for (const f of fotosNovas) {
+    const blob = await reduzirImagem(f)
+    fotos.push(await db.upload(`fotos/${peca.pedido_id}/${peca.serial}-${Date.now()}-${i++}.jpg`, blob, 'image/jpeg'))
+  }
+  await db.update('pecas', peca.id, { fotos, foto_path: fotos[0] || null })
+  await auditar(user, `Atualizou as fotos de ${peca.serial}`, 'peca', peca.id, { fotos: fotos.length })
+  const [pedido] = peca.pedido_id ? await db.list('pedidos', { id: peca.pedido_id }) : []
+  if (pedido?.laudo_path) await gerarLaudo(user, pedido.id)
+  return fotos
+}
+
+// ---------------- Laudo individual (um PDF por equipamento) ----------------
+// Mesmo laudo do pedido, mas só com a ficha de um equipamento. Gerado na hora, com os dados atuais.
+async function laudoDe(pedido, peca, cfg) {
+  const lista = fotosDe(peca)
+  const fotos = lista.length ? { [peca.id]: await Promise.all(lista.map((f) => db.url(f))) } : {}
+  return gerarLaudoPdf({ pedido, pecas: [peca], fotos, analista: cfg.assinatura_nome || cfg.analista_laudo || pedido.analista_nome, cargo: cfg.assinatura_cargo })
+}
+export async function laudoIndividual(pecaId) {
+  const [peca] = await db.list('pecas', { id: pecaId })
+  const [pedido] = await db.list('pedidos', { id: peca.pedido_id })
+  return { blob: await laudoDe(pedido, peca, await lerConfig()), nome: `Laudo ${pedido.numero} - ID ${peca.serial}.pdf` }
+}
+export async function laudosIndividuaisZip(pedidoId, aoAvancar) {
+  const [pedido] = await db.list('pedidos', { id: pedidoId })
+  const pecas = (await db.list('pecas', { pedido_id: pedidoId })).filter((p) => p.status === 'Boa' || p.status === 'Ruim').sort((a, b) => a.serial.localeCompare(b.serial))
+  const cfg = await lerConfig()
+  const arquivos = []
+  for (const p of pecas) {
+    arquivos.push({ nome: `Laudo ${pedido.numero} - ID ${p.serial}.pdf`, blob: await laudoDe(pedido, p, cfg) })
+    aoAvancar?.(arquivos.length, pecas.length)
+  }
+  return { blob: await gerarZip(arquivos), nome: `Laudos individuais ${pedido.numero}.zip`, total: arquivos.length }
 }

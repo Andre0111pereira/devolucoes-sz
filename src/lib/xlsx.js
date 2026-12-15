@@ -12,12 +12,12 @@ function crc32(bytes) {
   return (c ^ 0xffffffff) >>> 0
 }
 
-function zip(arquivos) {
+function zip(arquivos, tipo = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet') {
   const enc = new TextEncoder()
   const partes = [], central = []
   let pos = 0
-  for (const { nome, texto } of arquivos) {
-    const n = enc.encode(nome), d = enc.encode(texto), crc = crc32(d)
+  for (const { nome, texto, bytes } of arquivos) {
+    const n = enc.encode(nome), d = bytes || enc.encode(texto), crc = crc32(d)
     const loc = new DataView(new ArrayBuffer(30))
     loc.setUint32(0, 0x04034b50, true); loc.setUint16(4, 20, true); loc.setUint16(6, 0x0800, true)
     loc.setUint32(14, crc, true); loc.setUint32(18, d.length, true); loc.setUint32(22, d.length, true); loc.setUint16(26, n.length, true)
@@ -33,7 +33,14 @@ function zip(arquivos) {
   const fim = new DataView(new ArrayBuffer(22))
   fim.setUint32(0, 0x06054b50, true); fim.setUint16(8, arquivos.length, true); fim.setUint16(10, arquivos.length, true)
   fim.setUint32(12, tamCentral, true); fim.setUint32(16, pos, true)
-  return new Blob([...partes, ...central, new Uint8Array(fim.buffer)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
+  return new Blob([...partes, ...central, new Uint8Array(fim.buffer)], { type: tipo })
+}
+
+// Pasta .zip com arquivos prontos (ex.: os laudos individuais em PDF): [{ nome, blob }]
+export async function gerarZip(arquivos) {
+  const lista = []
+  for (const a of arquivos) lista.push({ nome: a.nome, bytes: new Uint8Array(await a.blob.arrayBuffer()) })
+  return zip(lista, 'application/zip')
 }
 
 const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')

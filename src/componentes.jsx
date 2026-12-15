@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { useApp } from './contexto.jsx'
-import { interacoesDoAtendimento, urlArquivo, listar, adicionarAnexos, atualizarAtendimento, desfazerAnalise, gerarLaudo, laudoAtualizado, laudoInterno, montarEmailResultado, relatorioCliente, reabrirAnalise, removerAnexo, voltarParaTratativa } from './lib/api.js'
+import { interacoesDoAtendimento, urlArquivo, listar, adicionarAnexos, atualizarAtendimento, desfazerAnalise, gerarLaudo, laudoAtualizado, laudoInterno, montarEmailResultado, relatorioCliente, salvarFotosPeca, laudoIndividual, laudosIndividuaisZip, reabrirAnalise, removerAnexo, voltarParaTratativa } from './lib/api.js'
 import { aguardandoIds, analiseFechada, atendimentoVazio, diasParado, fmtData, fmtDataHora, fotosDe, textoEsperada, totaisPorModelo } from './lib/regras.js'
 import { CamposAtendimento, EscolherAnexos } from './atendimento.jsx'
 import { backend } from './lib/backend.js'
@@ -454,6 +454,55 @@ export function RelatorioCliente({ pedido, onClose }) {
   )
 }
 
+// Fotos de uma peça já concluída (sem anomalia ou com defeito): acrescentar ou tirar, e o laudo é refeito.
+export function FotosPeca({ peca, onClose }) {
+  const { user, recarregar } = useApp()
+  const [manter, setManter] = useState(fotosDe(peca))
+  const [novas, setNovas] = useState([])
+  const [salvando, setSalvando] = useState(false)
+  const [erro, setErro] = useState('')
+  const addFotos = (arqs) => setNovas((l) => [...l, ...arqs.map((a) => ({ arquivo: a, previa: URL.createObjectURL(a) }))])
+  useEffect(() => {
+    const colar = (e) => { const imgs = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith('image/')); if (imgs.length) { e.preventDefault(); addFotos(imgs) } }
+    window.addEventListener('paste', colar)
+    return () => window.removeEventListener('paste', colar)
+  }, [])
+  const salvar = async () => {
+    setSalvando(true); setErro('')
+    try { await salvarFotosPeca(user, peca, manter, novas.map((n) => n.arquivo)); recarregar(); onClose() } catch (e) { setErro(e.message); setSalvando(false) }
+  }
+  return (
+    <Modal titulo={`Fotos · ${peca.serial}`} onClose={() => !salvando && onClose()} largura={640}>
+      <p className="muted" style={{ marginTop: -6 }}>Modelo {peca.modelo} · {peca.status === 'Boa' ? 'sem anomalia' : 'com defeito'}. As fotos vão no laudo, na ficha deste equipamento.</p>
+      <AreaSoltar onArquivos={addFotos} aceitar={(f) => f.type.startsWith('image/')} texto="📥 Arraste as fotos para cá (ou cole um print com Ctrl+V)">
+        <div style={{ fontWeight: 600, fontSize: 13.5, marginBottom: 6 }}>Fotos ({manter.length + novas.length})</div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          {manter.map((f) => (
+            <span key={f} style={{ position: 'relative', display: 'inline-block' }}>
+              <Foto path={f} />
+              <button type="button" className="btn peq" title="Tirar esta foto" style={{ position: 'absolute', top: -6, right: -6, padding: '0 6px' }} onClick={() => setManter((l) => l.filter((x) => x !== f))}>✕</button>
+            </span>
+          ))}
+          {novas.map((n, i) => (
+            <span key={n.previa} style={{ position: 'relative', display: 'inline-block' }}>
+              <img className="foto-mini" src={n.previa} alt="nova foto" />
+              <button type="button" className="btn peq" title="Tirar esta foto" style={{ position: 'absolute', top: -6, right: -6, padding: '0 6px' }} onClick={() => setNovas((l) => l.filter((_, j) => j !== i))}>✕</button>
+            </span>
+          ))}
+          <label className="btn peq" style={{ cursor: 'pointer' }}>📷 Adicionar fotos
+            <input type="file" accept="image/*" multiple style={{ display: 'none' }} onChange={(e) => { addFotos([...e.target.files]); e.target.value = '' }} />
+          </label>
+        </div>
+      </AreaSoltar>
+      {erro && <div className="alerta bad" style={{ marginTop: 10 }}>{erro}</div>}
+      <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+        <button className="btn primario" disabled={salvando} onClick={salvar}>{salvando ? 'Salvando…' : 'Salvar fotos'}</button>
+        <button className="btn" disabled={salvando} onClick={onClose}>Cancelar</button>
+      </div>
+    </Modal>
+  )
+}
+
 export function DetalhePedido({ pedido, onClose }) {
   const { dados, user, recarregar } = useApp()
   const pecas = dados.pecas.filter((p) => p.pedido_id === pedido.id).sort((a, b) => a.serial.localeCompare(b.serial))
@@ -461,10 +510,20 @@ export function DetalhePedido({ pedido, onClose }) {
   const podeEditar = user.perfil !== 'suporte'
   const [verEmail, setVerEmail] = useState(false)
   const [verRelatorio, setVerRelatorio] = useState(false)
+  const [fotosDaPeca, setFotosDaPeca] = useState(null)
+  const [gerandoZip, setGerandoZip] = useState('')
+  const analisadas = pecas.filter((p) => p.status === 'Boa' || p.status === 'Ruim')
+  const abrirIndividual = async (p) => { try { const r = await laudoIndividual(p.id); mostrarLaudo(r.blob, r.nome.replace(/^Laudo /, '').replace(/\.pdf$/, '')) } catch (e) { avisar('Não foi possível gerar o laudo: ' + e.message) } }
+  const baixarZip = async () => {
+    setGerandoZip('Gerando…')
+    try { const r = await laudosIndividuaisZip(atual.id, (n, t) => setGerandoZip(`Gerando ${n} de ${t}…`)); baixarArquivo(r.nome, r.blob) } catch (e) { avisar('Não foi possível gerar os laudos: ' + e.message) }
+    setGerandoZip('')
+  }
   return (
     <Modal titulo={`${atual.numero} · ${atual.cliente}`} onClose={onClose}>
       {verEmail && <EmailResultado pedido={atual} onClose={() => setVerEmail(false)} />}
       {verRelatorio && <RelatorioCliente pedido={atual} onClose={() => setVerRelatorio(false)} />}
+      {fotosDaPeca && <FotosPeca peca={fotosDaPeca} onClose={() => setFotosDaPeca(null)} />}
       <div className="chips" style={{ marginBottom: 12 }}>
         <Badge s={atual.status} />
         <span className="chip">{atual.tipo === 'DEV' ? 'Devolução' : 'Assistência'}</span>
@@ -490,8 +549,11 @@ export function DetalhePedido({ pedido, onClose }) {
         {analiseFechada(atual) && (
           <button className="btn" title="E-mail do resultado pronto para colar no Outlook, com a planilha e o laudo" onClick={() => setVerEmail(true)}>📧 E-mail do resultado</button>
         )}
-        {pecas.some((p) => p.status === 'Boa' || p.status === 'Ruim') && (
+        {analisadas.length > 0 && (
           <button className="btn" title="Problemas observados, tempo em campo de cada peça e as aptas para reutilização (PDF e planilha)" onClick={() => setVerRelatorio(true)}>📊 Relatório para o cliente</button>
+        )}
+        {analisadas.length > 1 && (
+          <button className="btn" disabled={!!gerandoZip} title="Um PDF por equipamento, todos numa pasta .zip (para abrir um laudo só, use o 📄 na linha da peça)" onClick={baixarZip}>{gerandoZip || '🗂 Laudos individuais (.zip)'}</button>
         )}
         {atual.status === 'Análise concluída' && podeEditar && (
           <button className="btn" onClick={async () => { if (await confirmar('Reabrir a análise deste pedido?')) { await reabrirAnalise(user, atual.id); recarregar() } }}>Reabrir análise</button>
@@ -502,15 +564,16 @@ export function DetalhePedido({ pedido, onClose }) {
       </div>
       <div className="tabela-rolagem">
         <table>
-          <thead><tr><th>ID</th><th>Modelo</th><th>Status</th><th>Recebida em</th><th>Garantia</th><th>Reportado</th><th>Identificado</th><th>Descrição técnica</th><th>Fotos</th><th>Decisão do Suporte</th><th>Destino final</th>{podeEditar && <th></th>}</tr></thead>
+          <thead><tr><th>ID</th><th>Modelo</th><th>Status</th><th>Recebida em</th><th>Garantia</th><th>Reportado</th><th>Identificado</th><th>Descrição técnica</th><th>Fotos</th><th>Decisão do Suporte</th><th>Destino final</th><th></th></tr></thead>
           <tbody>
             {pecas.map((p) => (
               <tr key={p.id}>
                 <td className="mono">{p.serial}</td><td>{p.modelo}</td><td><Badge s={p.status} /></td>
                 <td>{fmtDataHora(p.recebido_em)}</td><td>{p.garantia ? <Badge s={p.garantia} /> : '—'}</td>
-                <td><Reportado peca={p} pedido={atual} /></td><td>{p.problema || '—'}</td><td>{p.parecer || '—'}</td><td><Fotos peca={p} /></td><td>{p.tratativa || '—'}</td><td>{p.destino_final || p.destinacao || '—'}{p.deposito && <div className="muted" style={{ fontSize: 12 }}>{p.deposito}</div>}</td>
-                {podeEditar && <td>{(p.status === 'Boa' || p.status === 'Ruim') && !analiseFechada(atual) &&
-                  <button className="btn peq" onClick={async () => { await desfazerAnalise(user, p); recarregar() }}>Desfazer</button>}</td>}
+                <td><Reportado peca={p} pedido={atual} /></td><td>{p.problema || '—'}</td><td>{p.parecer || '—'}</td><td><Fotos peca={p} />{podeEditar && (p.status === 'Boa' || p.status === 'Ruim') && <button className="btn peq" title="Acrescentar ou tirar fotos (o laudo é refeito)" onClick={() => setFotosDaPeca(p)}>📷</button>}</td><td>{p.tratativa || '—'}</td><td>{p.destino_final || p.destinacao || '—'}{p.deposito && <div className="muted" style={{ fontSize: 12 }}>{p.deposito}</div>}</td>
+                <td style={{ whiteSpace: 'nowrap' }}>{(p.status === 'Boa' || p.status === 'Ruim') && <button className="btn peq" title="Laudo só deste equipamento" onClick={() => abrirIndividual(p)}>📄 Laudo</button>}
+                  {podeEditar && (p.status === 'Boa' || p.status === 'Ruim') && !analiseFechada(atual) &&
+                  <> <button className="btn peq" onClick={async () => { await desfazerAnalise(user, p); recarregar() }}>Desfazer</button></>}</td>
               </tr>
             ))}
           </tbody>

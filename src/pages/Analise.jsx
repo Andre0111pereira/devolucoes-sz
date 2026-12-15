@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { useApp } from '../contexto.jsx'
-import { AreaSoltar, Badge, Foto, Fotos, ListaAnexos, Modal, OrigemAtendimento, Reportado, abrirLaudo, mostrarLaudo } from '../componentes.jsx'
+import { AreaSoltar, Badge, Foto, Fotos, ListaAnexos, Modal, OrigemAtendimento, Reportado, abrirLaudo, mostrarLaudo, FotosPeca } from '../componentes.jsx'
 import { completarComunicacao, comunicacoes, concluirAnalise, concluirRecebimento, desfazerAnalise, iniciarAnalise, marcarBoas, marcarBoaComDados, registrarRuim, salvarDadosAnalise, salvarRascunhoAnalise } from '../lib/api.js'
 import { ETAPA, aguardandoIds, analiseFechada, diasParado, fmtData, fmtDataHora, fotosDe, parseIds, textoEsperada, totaisPorModelo, normalizarId } from '../lib/regras.js'
 import { avisar, confirmar, guardar } from '../lib/dialogos.js'
@@ -173,7 +173,7 @@ function FormAnalise({ peca, onClose }) {
         <div className="acoes-ficha">
           {emAberto && <button className="btn laranja" disabled={salvando} onClick={guardarDepois} title="Guarda tudo o que foi feito; a peça fica em andamento e você pode passar para a próxima">⏸ Salvar e continuar depois</button>}
           {emAberto && <button className="btn ok" disabled={salvando || todosDefeitos.length > 0} title={todosDefeitos.length ? 'Há defeito marcado: tire o defeito ou salve como peça com defeito' : ''}
-            onClick={() => executar(() => marcarBoaComDados(user, peca, { testes, parecer, ultima_comunicacao: deCampo(ultimaCom) }))}>✓ Concluir: sem anomalia</button>}
+            onClick={() => executar(() => marcarBoaComDados(user, peca, { testes, parecer, ultima_comunicacao: deCampo(ultimaCom), fotosManter: manter, fotosNovas: novas.map((n) => n.arquivo) }))}>✓ Concluir: sem anomalia</button>}
           <button className="btn primario" disabled={!todosDefeitos.length || salvando} onClick={() => executar(async () => {
             const r2 = novas.length ? await salvarRascunhoAnalise(user, peca, rascunho(), novas.map((n) => n.arquivo)) : null
             await registrarRuim(user, peca, { problema: todosDefeitos.join(' · '), defeitos: todosDefeitos, testes, causa,
@@ -193,6 +193,7 @@ export default function Analise() {
   const sel = emAnalise.find((p) => p.id === selId) || emAnalise[0]
   const [marcadas, setMarcadas] = useState(new Set())
   const [ruim, setRuim] = useState(null)
+  const [fotosDaPeca, setFotosDaPeca] = useState(null)
   const [ocupado, setOcupado] = useState(false)
   const concluidos = dados.pedidos.filter(analiseFechada).sort((a, b) => String(b.concluido_em).localeCompare(String(a.concluido_em))).slice(0, 6)
 
@@ -366,6 +367,7 @@ export default function Analise() {
                             <button className={'btn peq' + (p.analise_rascunho ? ' laranja' : '')} onClick={() => setRuim(p)}>{p.analise_rascunho ? '▶ Continuar análise' : 'Analisar…'}</button>
                           </>}
                           {p.status === 'Ruim' && <button className="btn peq" onClick={() => setRuim(p)}>Editar / fotos</button>}
+                          {p.status === 'Boa' && <button className="btn peq" onClick={() => setFotosDaPeca(p)}>📷 Fotos</button>}
                           {(p.status === 'Boa' || p.status === 'Ruim') && <button className="btn peq" onClick={async () => { await desfazerAnalise(user, p); recarregar() }}>Desfazer</button>}
                           {p.status === 'Esperada' && <span className="muted" style={{ fontSize: 13 }}>não foi bipada no recebimento</span>}
                         </span>
@@ -436,7 +438,8 @@ export default function Analise() {
                       <td><CampoPeca peca={p} campo="parecer" tipo="text" /></td>
                       <td><Fotos peca={p} /></td>
                       <td className="num" style={{ whiteSpace: 'nowrap' }}>
-                        {p.status === 'Ruim' && <button className="btn peq" onClick={() => setRuim(p)}>Editar / fotos</button>}{' '}
+                        {p.status === 'Ruim' && <button className="btn peq" onClick={() => setRuim(p)}>Editar / fotos</button>}
+                        {p.status === 'Boa' && <button className="btn peq" onClick={() => setFotosDaPeca(p)}>📷 Fotos</button>}{' '}
                         <button className="btn peq" onClick={async () => { await desfazerAnalise(user, p); recarregar() }}>Desfazer</button>
                       </td>
                     </tr>
@@ -448,6 +451,7 @@ export default function Analise() {
         </div>
       )}
       {ruim && <FormAnalise peca={ruim} onClose={() => setRuim(null)} />}
+      {fotosDaPeca && <FotosPeca peca={fotosDaPeca} onClose={() => setFotosDaPeca(null)} />}
     </div>
     </>
   )
