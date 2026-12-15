@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { useApp } from './contexto.jsx'
-import { interacoesDoAtendimento, urlArquivo, listar, adicionarAnexos, atualizarAtendimento, desfazerAnalise, gerarLaudo, laudoAtualizado, laudoInterno, montarEmailResultado, reabrirAnalise, removerAnexo, voltarParaTratativa } from './lib/api.js'
+import { interacoesDoAtendimento, urlArquivo, listar, adicionarAnexos, atualizarAtendimento, desfazerAnalise, gerarLaudo, laudoAtualizado, laudoInterno, montarEmailResultado, relatorioCliente, reabrirAnalise, removerAnexo, voltarParaTratativa } from './lib/api.js'
 import { aguardandoIds, analiseFechada, atendimentoVazio, diasParado, fmtData, fmtDataHora, fotosDe, textoEsperada, totaisPorModelo } from './lib/regras.js'
 import { CamposAtendimento, EscolherAnexos } from './atendimento.jsx'
 import { backend } from './lib/backend.js'
@@ -425,15 +425,46 @@ export function EmailResultado({ pedido, onClose }) {
   )
 }
 
+// Relatório para o cliente (PDF + planilha): problemas, tempo em campo e aptos para reutilização.
+export function RelatorioCliente({ pedido, onClose }) {
+  const [r, setR] = useState(null)
+  const [erro, setErro] = useState('')
+  const url = React.useMemo(() => (r ? URL.createObjectURL(r.pdf) : null), [r])
+  useEffect(() => { relatorioCliente(pedido.id).then(setR).catch((e) => setErro(e.message)) }, [pedido.id])
+  useEffect(() => () => url && URL.revokeObjectURL(url), [url])
+  return (
+    <Modal titulo={`Relatório para o cliente · ${pedido.numero}`} onClose={onClose} largura={900}>
+      <div className="alerta info" style={{ marginBottom: 10, display: 'block' }}>
+        Problemas observados, tempo em campo de cada equipamento (da saída para a conta do cliente até a chegada ao laboratório)
+        e os equipamentos aptos para reutilização. Baixe o PDF para enviar ao cliente; a planilha traz as mesmas linhas.
+      </div>
+      {erro && <div className="alerta bad">{erro}</div>}
+      {!r && !erro && <div className="vazio">Montando o relatório…</div>}
+      {r && (
+        <>
+          <div style={{ marginBottom: 10, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <button className="btn laranja" onClick={() => baixarArquivo(`${r.nome}.pdf`, r.pdf)}>⬇ Baixar PDF</button>
+            <button className="btn" onClick={() => baixarArquivo(`${r.nome}.xlsx`, r.xlsx)}>⬇ Baixar planilha (.xlsx)</button>
+            <span className="muted">{r.resumo.total} analisados · <b style={{ color: 'var(--ok, #18784a)' }}>{r.resumo.boas} aptos para reutilização</b> · <b style={{ color: 'var(--bad, #b42828)' }}>{r.resumo.ruins} com anomalia</b></span>
+          </div>
+          <iframe title="Prévia do relatório" src={url} style={{ width: '100%', height: 620, border: '1px solid var(--line)', borderRadius: 12, background: '#fff' }} />
+        </>
+      )}
+    </Modal>
+  )
+}
+
 export function DetalhePedido({ pedido, onClose }) {
   const { dados, user, recarregar } = useApp()
   const pecas = dados.pecas.filter((p) => p.pedido_id === pedido.id).sort((a, b) => a.serial.localeCompare(b.serial))
   const atual = dados.pedidos.find((p) => p.id === pedido.id) || pedido
   const podeEditar = user.perfil !== 'suporte'
   const [verEmail, setVerEmail] = useState(false)
+  const [verRelatorio, setVerRelatorio] = useState(false)
   return (
     <Modal titulo={`${atual.numero} · ${atual.cliente}`} onClose={onClose}>
       {verEmail && <EmailResultado pedido={atual} onClose={() => setVerEmail(false)} />}
+      {verRelatorio && <RelatorioCliente pedido={atual} onClose={() => setVerRelatorio(false)} />}
       <div className="chips" style={{ marginBottom: 12 }}>
         <Badge s={atual.status} />
         <span className="chip">{atual.tipo === 'DEV' ? 'Devolução' : 'Assistência'}</span>
@@ -458,6 +489,9 @@ export function DetalhePedido({ pedido, onClose }) {
         )}
         {analiseFechada(atual) && (
           <button className="btn" title="E-mail do resultado pronto para colar no Outlook, com a planilha e o laudo" onClick={() => setVerEmail(true)}>📧 E-mail do resultado</button>
+        )}
+        {pecas.some((p) => p.status === 'Boa' || p.status === 'Ruim') && (
+          <button className="btn" title="Problemas observados, tempo em campo de cada peça e as aptas para reutilização (PDF e planilha)" onClick={() => setVerRelatorio(true)}>📊 Relatório para o cliente</button>
         )}
         {atual.status === 'Análise concluída' && podeEditar && (
           <button className="btn" onClick={async () => { if (await confirmar('Reabrir a análise deste pedido?')) { await reabrirAnalise(user, atual.id); recarregar() } }}>Reabrir análise</button>

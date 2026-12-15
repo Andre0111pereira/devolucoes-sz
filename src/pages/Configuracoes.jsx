@@ -54,8 +54,14 @@ export default function Configuracoes() {
             <label className="campo">Garantia padrão (dias a partir da saída)
               <input type="number" min="1" value={cfg.garantia_padrao_dias} onChange={(e) => setCfg({ ...cfg, garantia_padrao_dias: e.target.value })} />
             </label>
-            <label className="campo">Analista responsável (nome que assina o laudo)
-              <input type="text" value={cfg.analista_laudo || ''} onChange={(e) => setCfg({ ...cfg, analista_laudo: e.target.value })} placeholder="Ex.: Mariana Araujo" />
+            <label className="campo">Quem assina o laudo e o relatório do cliente (nome)
+              <input type="text" value={cfg.assinatura_nome || ''} onChange={(e) => setCfg({ ...cfg, assinatura_nome: e.target.value })} />
+            </label>
+            <label className="campo">Cargo de quem assina
+              <input type="text" value={cfg.assinatura_cargo || ''} onChange={(e) => setCfg({ ...cfg, assinatura_cargo: e.target.value })} />
+            </label>
+            <label className="campo">Analista (assina o e-mail do resultado)
+              <input type="text" value={cfg.analista_laudo || ''} onChange={(e) => setCfg({ ...cfg, analista_laudo: e.target.value })} placeholder="Nome da analista" />
             </label>
             <label className="campo">E-mail(s) do Suporte para alertas (separe por vírgula)
               <input type="text" value={cfg.email_suporte} onChange={(e) => setCfg({ ...cfg, email_suporte: e.target.value })} placeholder="suporte@empresa.com.br" />

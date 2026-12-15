@@ -12,6 +12,7 @@ import Bipagem from './pages/Bipagem.jsx'
 import Analise from './pages/Analise.jsx'
 import Suntech from './pages/Suntech.jsx'
 import PedidosLab from './pages/PedidosLab.jsx'
+import Separacao from './pages/Separacao.jsx'
 import Destinacao from './pages/Destinacao.jsx'
 import Indicadores from './pages/Indicadores.jsx'
 import Configuracoes from './pages/Configuracoes.jsx'
@@ -60,6 +61,7 @@ const ABAS = [
   { id: 'javoltaram', icone: '✅', grupo: 'Retornos de assistência', dica: 'IDs de assistência que já voltaram', nome: 'Retornos concluídos', perfis: ['suporte', 'laboratorio', 'gestao'], C: JaVoltaram },
   { id: 'analise', icone: '🔬', grupo: 'Laboratório', dica: 'analise as peças recebidas e gere o laudo', nome: 'Análise e baixa', perfis: ['laboratorio', 'gestao'], C: Analise },
   { id: 'destinacao', icone: '🏁', grupo: 'Laboratório', dica: 'dê o destino final às peças depois da decisão do Suporte', nome: 'Destinação final', perfis: ['laboratorio', 'gestao'], C: Destinacao },
+  { id: 'separacao', icone: '🗂', grupo: 'Laboratório', dica: 'bipe as peças analisadas para saber o que vai para a Logística (reutilização) e o que vai para a Manutenção; gera o Excel', nome: 'Separação para envio', perfis: ['laboratorio', 'gestao'], C: Separacao },
   { id: 'pedidos', icone: '📄', grupo: 'Laboratório', dica: 'consulte pedidos e laudos', nome: 'Pedidos e laudos', perfis: ['laboratorio'], C: PedidosLab },
   { id: 'suntech', icone: '🛠', grupo: 'Laboratório', dica: 'lotes enviados para conserto na Suntech', nome: 'Suntech', perfis: [], C: Suntech /* fora do menu a pedido; a tela continua no código */ },
   { id: 'tv', icone: '📺', grupo: 'Gestão', dica: 'painel para a TV', nome: 'Painel TV', perfis: ['suporte', 'laboratorio', 'gestao'], C: PainelTV },

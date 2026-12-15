@@ -4,7 +4,7 @@ import { fmtData, fmtDataHora } from './regras.js'
 
 const AZUL = [22, 38, 84]
 
-async function paraDataUrl(url) {
+export async function paraDataUrl(url) {
   if (!url) return null
   if (url.startsWith('data:')) return url
   const r = await fetch(url)
@@ -13,7 +13,7 @@ async function paraDataUrl(url) {
 }
 
 // Recorta as bordas brancas do logotipo para ele ocupar bem o cabeçalho.
-async function logoRecortado() {
+export async function logoRecortado() {
   const src = await paraDataUrl(new URL('logo.png', document.baseURI).href)
   const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src })
   const c = document.createElement('canvas')
@@ -44,7 +44,7 @@ const tamanhoImagem = (url) => new Promise((res) => { const i = new Image(); i.o
 // interno = false → versão para o cliente (relato, diagnóstico, descrição técnica, última comunicação e fotos).
 // interno = true  → versão curta (cabe em uma folha por equipamento) + decisão do Suporte e destino final.
 // fotos = { [id da peça]: [urls] }
-export async function gerarLaudoPdf({ pedido, pecas, fotos = {}, analista, interno = false }) {
+export async function gerarLaudoPdf({ pedido, pecas, fotos = {}, analista, cargo, interno = false }) {
   const doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true })
   const W = 210, M = 16, L = W - 2 * M, BASE = 297 - 16
   const CINZA = [95, 100, 112], TEXTO = [28, 32, 40], VERDE = [24, 120, 70], VERMELHO = [180, 40, 40]
@@ -246,7 +246,7 @@ export async function gerarLaudoPdf({ pedido, pecas, fotos = {}, analista, inter
   }
 
   // ---------------- Responsável ----------------
-  // só o nome da analista (sem assinatura nem linha para assinar)
+  // nome e cargo de quem assina (Configurações), sem linha para assinar
   garantir(22)
   y += 4
   doc.setFont('helvetica', 'italic'); doc.setFontSize(8); doc.setTextColor(...CINZA)
@@ -258,7 +258,7 @@ export async function gerarLaudoPdf({ pedido, pecas, fotos = {}, analista, inter
   doc.setFont('helvetica', 'bold'); doc.setFontSize(10.2); doc.setTextColor(...TEXTO)
   doc.text(analista || 'Laboratório', cx, y + 4.8, { align: 'center' })
   doc.setFont('helvetica', 'normal'); doc.setFontSize(8.6); doc.setTextColor(...CINZA)
-  doc.text('Analista responsável · Laboratório de Análise Técnica', cx, y + 9, { align: 'center' })
+  doc.text(cargo || 'Analista responsável · Laboratório de Análise Técnica', cx, y + 9, { align: 'center' })
 
   // ---------------- Rodapé ----------------
   const total = doc.getNumberOfPages()

@@ -23,6 +23,8 @@ export async function lerConfig() {
   const c = Object.fromEntries(rows.map((r) => [r.chave, r.valor]))
   return { dias_alerta_parado: Number(c.dias_alerta_parado || 7), garantia_padrao_dias: Number(c.garantia_padrao_dias || 90), email_suporte: c.email_suporte || '',
     analista_laudo: c.analista_laudo || '',
+    // quem assina o laudo e os relatórios enviados ao cliente
+    assinatura_nome: c.assinatura_nome || 'Andre Pereira', assinatura_cargo: c.assinatura_cargo || 'Supervisor de Operações',
     atd_categorias: c.atd_categorias ? linhasDe(c.atd_categorias) : CATEGORIAS_ATD,
     diag: Object.fromEntries(Object.keys(DIAG_PADRAO).map((k) => [k, c[`diag_${k}`] ? linhasDe(c[`diag_${k}`]) : DIAG_PADRAO[k]])) }
 }
@@ -766,7 +768,7 @@ export async function voltarParaTratativa(user, pedidoId) {
 
 // Versão do layout do laudo. Ao mudar o layout, aumente este número: os laudos guardados
 // em formato antigo são refeitos automaticamente quando alguém abre.
-export const FORMATO_LAUDO = 10
+export const FORMATO_LAUDO = 11
 
 // Monta o PDF. O laudo guardado (que pode ir ao cliente) é a versão sem destinação;
 // a versão interna, com destinação e depósito, é gerada na hora quando alguém pede.
@@ -776,9 +778,9 @@ async function montarLaudo(pedidoId, analista, interno) {
   const ruins = pecas.filter((p) => p.status === 'Ruim')
   const fotos = {}
   for (const p of pecas) { const lista = fotosDe(p); if (lista.length) fotos[p.id] = await Promise.all(lista.map((f) => db.url(f))) }
-  // Nome que assina o laudo: o definido em Configurações (ex.: a analista responsável); senão, o perfil que concluiu.
+  // Quem assina o laudo: nome e cargo definidos em Configurações.
   const cfg = await lerConfig()
-  const blob = await gerarLaudoPdf({ pedido, pecas, fotos, analista: cfg.analista_laudo || analista || pedido.analista_nome, interno })
+  const blob = await gerarLaudoPdf({ pedido, pecas, fotos, analista: cfg.assinatura_nome || cfg.analista_laudo || analista || pedido.analista_nome, cargo: cfg.assinatura_cargo, interno })
   return { pedido, pecas, ruins, blob, formato: FORMATO_LAUDO }
 }
 
@@ -1053,4 +1055,18 @@ async function ligarPedidoAoAtendimento(user, atendimentoId, pedido) {
     await registrarInteracao(user, atd.id, 'pedido', `Gerou o pedido ${pedido.numero} (${pedido.tipo === 'DEV' ? 'devolução' : 'assistência'}). O andamento no laboratório aparece neste atendimento.` +
       (viraDevolucao ? ` Categoria: ${atd.categoria} → ${CAT_DEV} (o atendimento começou como ${atd.categoria}).` : ''))
   } catch (e) { console.warn('Falha ao ligar o pedido ao atendimento', e) }
+}
+
+// ---------------- Relatório para o cliente ----------------
+// Problemas observados, tempo em campo de cada equipamento (saída para o cliente → chegada ao laboratório)
+// e os equipamentos aptos para reutilização. PDF para enviar + planilha com as mesmas linhas.
+export async function relatorioCliente(pedidoId) {
+  const [pedido] = await db.list('pedidos', { id: pedidoId })
+  const todas = await db.list('pecas', { pedido_id: pedidoId })
+  const pecas = todas.filter((p) => p.status === 'Boa' || p.status === 'Ruim')
+  const saidas = pecas.length ? await db.list('saidas', { serial: pecas.map((p) => p.serial) }) : []
+  const cfg = await lerConfig()
+  const { gerarRelatorioCliente } = await import('./relatorioCliente.js')
+  return gerarRelatorioCliente({ pedido, pecas, naoRecebidas: todas.filter((p) => p.status === 'Esperada'),
+    saidas: Object.fromEntries(saidas.map((s) => [s.serial, s.data_saida])), assinatura: { nome: cfg.assinatura_nome, cargo: cfg.assinatura_cargo } })
 }

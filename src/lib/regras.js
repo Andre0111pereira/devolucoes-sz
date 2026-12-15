@@ -262,3 +262,50 @@ export const semRetorno = (p) => SEM_RETORNO.includes(p?.retorno)
 export const COBRANCA_SITUACOES = ['Aguardando resposta', 'Cliente não responde', 'Cliente vai devolver', 'Cliente vai verificar']
 export const COBRANCA_CANAIS = ['WhatsApp', 'E-mail', 'Telefone', 'Outro']
 export const emCobranca = (p) => !p?.devolvido_em && !semRetorno(p) && (p?.cobrancas || []).length > 0
+
+// ---------------- Tempo em campo ----------------
+// Da saída para o cliente (entrou na conta dele) até a chegada no laboratório.
+export function diasEmCampo(dataSaida, recebidoEm) {
+  if (!dataSaida || !recebidoEm) return null
+  const a = new Date(String(dataSaida).slice(0, 10) + 'T12:00:00'), b = new Date(recebidoEm)
+  const d = Math.round((b - a) / 86400000)
+  return Number.isFinite(d) && d >= 0 ? d : null
+}
+export function textoTempoCampo(dias) {
+  if (dias == null) return 'Sem data de saída'
+  if (dias < 31) return `${dias} ${dias === 1 ? 'dia' : 'dias'}`
+  const meses = Math.floor(dias / 30.44), anos = Math.floor(meses / 12), m = meses % 12
+  const partes = []
+  if (anos) partes.push(`${anos} ${anos === 1 ? 'ano' : 'anos'}`)
+  if (m) partes.push(`${m} ${m === 1 ? 'mês' : 'meses'}`)
+  return `${partes.join(' e ')} (${dias} dias)`
+}
+
+// ---------------- Separação física das peças analisadas ----------------
+// Para onde a peça vai depois da análise: logística (volta ao estoque para reutilização) ou manutenção.
+// Se o laboratório já deu o destino final, vale o destino; senão, boa → logística, com anomalia → manutenção.
+export const ENVIOS = {
+  logistica: { nome: 'Logística', detalhe: 'reutilização', cor: 'ok' },
+  manutencao: { nome: 'Manutenção', detalhe: 'equipamento com anomalia', cor: 'perigo' },
+  devolver: { nome: 'Devolver ao cliente', detalhe: 'decisão do Suporte', cor: 'info' },
+  descarte: { nome: 'Descarte', detalhe: 'destino definido', cor: 'neutro' },
+  analisar: { nome: 'Ainda não analisada', detalhe: 'volte com ela para a análise', cor: 'warn' },
+  desconhecida: { nome: 'Não encontrada', detalhe: 'ID sem análise no sistema', cor: 'warn' },
+}
+export function envioDaPeca(peca) {
+  if (!peca) return 'desconhecida'
+  const d = peca.destino_final || ''
+  if (/reutiliza|estoque/i.test(d)) return 'logistica'
+  if (/manuten|suntech/i.test(d)) return 'manutencao'
+  if (/devolver/i.test(d)) return 'devolver'
+  if (/descarte/i.test(d)) return 'descarte'
+  if (peca.status === 'Boa') return 'logistica'
+  if (peca.status === 'Ruim') return peca.tratativa === 'Devolver o mesmo equipamento ao cliente' ? 'devolver' : 'manutencao'
+  return peca.status === 'Recebida' ? 'analisar' : 'desconhecida'
+}
+// Registro mais recente do ID (o equipamento pode ter passado por mais de um pedido).
+export function pecaMaisRecente(pecas, serial) {
+  const doId = pecas.filter((p) => p.serial === serial && p.status !== 'Esperada')
+  const data = (p) => p.analisado_em || p.recebido_em || p.criado_em || ''
+  return doId.sort((a, b) => String(data(b)).localeCompare(String(data(a))))[0] || null
+}
