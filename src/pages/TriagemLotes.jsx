@@ -6,37 +6,64 @@ import { useApp } from '../contexto.jsx'
 import { mostrarLaudo } from '../componentes.jsx'
 import { BadgeLote } from './LotesSc.jsx'
 import { TAM_LOTE_TRIAGEM, VIA_TRIAGEM, biparTriagem, concluirLoteSc, etiquetaLote, iniciarTratativaLote, removerPecaBipada } from '../lib/api.js'
-import { fmtDataHora, parseIds, totaisPorModelo } from '../lib/regras.js'
+import { fmtDataHora, parseIds } from '../lib/regras.js'
 import { avisar, confirmar } from '../lib/dialogos.js'
 
 const CHAVE = 'sz_triagem_dados'
+const CHAVE_CX = 'sz_triagem_caixas' // modelo → número da caixa física neste computador
+const lerCx = () => { try { return JSON.parse(localStorage.getItem(CHAVE_CX)) || {} } catch { return {} } }
 const ler = () => { try { return JSON.parse(localStorage.getItem(CHAVE)) || {} } catch { return {} } }
-const bipe = (ok) => { try { const c = new AudioContext(), o = c.createOscillator(); o.frequency.value = ok ? 880 : 220; o.connect(c.destination); o.start(); o.stop(c.currentTime + (ok ? 0.08 : 0.3)) } catch { /* sem som */ } }
+const tom = (c, f, ini, dur) => { const o = c.createOscillator(); o.frequency.value = f; o.connect(c.destination); o.start(c.currentTime + ini); o.stop(c.currentTime + ini + dur) }
+// ok: bipe curto · erro: grave · caixa cheia: três bipes agudos
+const bipe = (tipo) => {
+  try {
+    const c = new AudioContext()
+    if (tipo === 'cheia') { tom(c, 1320, 0, 0.12); tom(c, 1320, 0.18, 0.12); tom(c, 1320, 0.36, 0.2) } else if (tipo === 'ok') tom(c, 880, 0, 0.08); else tom(c, 220, 0, 0.3)
+  } catch { /* sem som */ }
+}
 
 export default function TriagemLotes() {
   const { user, dados, recarregar } = useApp()
   const [info, setInfo] = useState(ler) // { observacao } — vale para os próximos lotes
   const [leitura, setLeitura] = useState('')
-  const [ret, setRet] = useState(null)
+  const [ultimo, setUltimo] = useState(null) // resultado da última leitura
+  const [aImprimir, setAImprimir] = useState([]) // lotes que fecharam e ainda não tiveram a etiqueta aberta
+  const [verPecas, setVerPecas] = useState(null)
   const [ocupado, setOcupado] = useState(false)
+  const [mapaCx, setMapaCx] = useState(lerCx)
   const campo = useRef(null)
   useEffect(() => { try { localStorage.setItem(CHAVE, JSON.stringify(info)) } catch { /* sem armazenamento */ } }, [info])
+  useEffect(() => { try { localStorage.setItem(CHAVE_CX, JSON.stringify(mapaCx)) } catch { /* sem armazenamento */ } }, [mapaCx])
   useEffect(() => { campo.current?.focus() }, [])
 
   const lotes = dados.lotesSc.filter((l) => l.recebimento_via === VIA_TRIAGEM).sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)))
-  const aberto = lotes.find((l) => l.status === 'Recebendo')
   const pecasDe = (id) => dados.pecas.filter((p) => p.lote_sc_id === id)
-  const doLote = aberto ? pecasDe(aberto.id).sort((a, b) => String(b.recebido_em).localeCompare(String(a.recebido_em))) : []
-  const pct = Math.round((doLote.length / TAM_LOTE_TRIAGEM) * 100)
+  const modeloDoLote = (l) => pecasDe(l.id)[0]?.modelo || Object.keys(l.totais || {})[0] || '—'
+  // Caixas abertas (uma por modelo), numeradas: o mesmo modelo continua na mesma caixa física.
+  const abertos = lotes.filter((l) => l.status === 'Recebendo').map((l) => ({ lote: l, modelo: modeloDoLote(l), pecas: pecasDe(l.id) }))
+  const numeroCaixa = (modelo, mapa = mapaCx) => {
+    const usados = new Set(abertos.filter((c) => c.modelo !== modelo).map((c) => mapa[c.modelo]).filter(Boolean))
+    if (mapa[modelo] && !usados.has(mapa[modelo])) return mapa[modelo]
+    let n = 1
+    while (usados.has(n)) n++
+    return n
+  }
+  useEffect(() => {
+    const novo = { ...mapaCx }
+    let mudou = false
+    for (const c of abertos) { const n = numeroCaixa(c.modelo, novo); if (novo[c.modelo] !== n) { novo[c.modelo] = n; mudou = true } }
+    if (mudou) setMapaCx(novo)
+  }, [abertos.map((c) => c.modelo + c.lote.id).join()])
+  const caixas = abertos.map((c) => ({ ...c, n: numeroCaixa(c.modelo) })).sort((a, b) => a.n - b.n)
 
   const abrirEtiqueta = async (lote) => {
+    setAImprimir((l) => l.filter((x) => x.id !== lote.id))
     try { mostrarLaudo(await etiquetaLote(lote.id), lote.numero, null, `Etiqueta ${lote.numero}`) } catch (e) { avisar('Não foi possível gerar a etiqueta: ' + e.message) }
   }
 
   // O campo nunca trava: cada leitura entra numa fila e é gravada em ordem, enquanto se continua bipando.
   const fila = useRef([])
   const gravando = useRef(false)
-  const loteAtual = useRef(undefined) // lote em uso durante a fila (antes de a tela recarregar)
   const [naFila, setNaFila] = useState(0)
   const processar = async () => {
     if (gravando.current) return
@@ -45,16 +72,16 @@ export default function TriagemLotes() {
       const ids = fila.current.splice(0, fila.current.length)
       setNaFila(0)
       try {
-        const loteId = loteAtual.current !== undefined ? loteAtual.current : aberto?.id
-        const r = await biparTriagem(user, { loteId, observacao: info.observacao }, ids)
-        loteAtual.current = r.lote?.id || null
-        setRet((ant) => (r.fechados.length || !ant?.fechados?.length ? r : { ...r, fechados: ant.fechados }))
-        bipe(r.incluidas.length > 0 && !r.jaNoLote.length && !r.dePedidos.length)
-      } catch (er) { bipe(false); setRet({ incluidas: [], jaNoLote: [], dePedidos: [], fechados: [], erro: er.message }) }
+        const r = await biparTriagem(user, { observacao: info.observacao }, ids)
+        const d = r.destinos[r.destinos.length - 1]
+        const fechouAgora = d && r.fechados.find((l) => l.id === d.loteId)
+        setUltimo({ ...r, d, fechouAgora })
+        if (r.fechados.length) setAImprimir((l) => [...r.fechados, ...l.filter((x) => !r.fechados.some((f) => f.id === x.id))])
+        bipe(r.fechados.length ? 'cheia' : r.incluidas.length && !r.jaNoLote.length && !r.dePedidos.length ? 'ok' : 'erro')
+        recarregar()
+      } catch (er) { bipe('erro'); setUltimo({ incluidas: [], jaNoLote: [], dePedidos: [], fechados: [], destinos: [], erro: er.message }) }
     }
     gravando.current = false
-    loteAtual.current = undefined
-    recarregar()
     campo.current?.focus()
   }
   const bipar = (e) => {
@@ -69,11 +96,10 @@ export default function TriagemLotes() {
   // volta o cursor para o campo depois de qualquer ação na tela
   useEffect(() => { if (!ocupado) campo.current?.focus() }, [ocupado])
 
-  const fecharAgora = async () => {
-    if (!aberto || !doLote.length) return
-    if (!(await confirmar(`Fechar o lote ${aberto.numero} com ${doLote.length} peça(s)? (use para a sobra da última caixa)`))) return
+  const fecharAgora = async (cx) => {
+    if (!(await confirmar(`Fechar a caixa ${cx.n} (${cx.modelo}) com ${cx.pecas.length} peça(s)? Lote ${cx.lote.numero}.`))) return
     setOcupado(true)
-    try { const l = await concluirLoteSc(user, aberto.id); recarregar(); abrirEtiqueta(l) } catch (er) { avisar(er.message) }
+    try { const l = await concluirLoteSc(user, cx.lote.id); recarregar(); abrirEtiqueta(l) } catch (er) { avisar(er.message) }
     setOcupado(false)
   }
 
@@ -92,63 +118,91 @@ export default function TriagemLotes() {
     <div>
       <h2>Triagem em lotes</h2>
       <p className="muted" style={{ marginTop: -4 }}>
-        Peças internas (voltaram de devolução já tratadas ou acumularam por falha) — sem cliente e sem o Suporte. Bipe as peças das caixas:
-        a cada <b>{TAM_LOTE_TRIAGEM} peças</b> o lote fecha sozinho (entrada sistêmica), ganha um <b>número</b> e a <b>etiqueta</b> para colar no saco/caixa.
-        Depois clique em <b>▶ Iniciar tratativa</b>: o lote vai para a Análise e baixa e, na validação final, direto para a destinação.
+        Peças internas (voltaram de devolução já tratadas ou acumularam por falha) — sem cliente e sem o Suporte. Bipe as peças misturadas:
+        o sistema <b>separa por modelo</b> e diz em qual <b>caixa</b> colocar. Quando uma caixa chega a <b>{TAM_LOTE_TRIAGEM} peças</b>, ela fecha sozinha,
+        ganha o número do lote e a <b>etiqueta</b>. Depois clique em <b>▶ Iniciar tratativa</b>: o lote vai para a Análise e baixa e, na validação final, direto para a destinação.
       </p>
 
       <div className="card">
-        <div className="form-linha">
-          <label className="campo">Caixa / observação (opcional)
-            <input type="text" value={info.observacao || ''} onChange={(e) => setInfo({ ...info, observacao: e.target.value })} placeholder="Ex.: Caixa 1 de 3 · iscas" />
-          </label>
-        </div>
-        <div className="muted" style={{ fontSize: 12.5, margin: '-4px 0 10px' }}>Vale para os próximos lotes abertos{aberto ? ` (o lote ${aberto.numero} já está aberto)` : ''}.</div>
-
         <form onSubmit={bipar} style={{ display: 'flex', gap: 8 }}>
           <input ref={campo} className="bip-input" style={{ flex: 1 }} value={leitura} onChange={(e) => setLeitura(e.target.value)}
             placeholder="Bipe o ID da peça (ou cole vários)" aria-label="Bipe o ID da peça" autoComplete="off" />
           <button className="btn primario">OK</button>
         </form>
+        {naFila > 0 && <div className="muted" style={{ fontSize: 12.5, marginTop: 4 }}>⏳ gravando {naFila}…</div>}
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', marginTop: 14 }}>
-          <div>
-            {naFila > 0 && <div className="muted" style={{ fontSize: 12.5 }}>⏳ gravando {naFila}…</div>}
-            <div className="muted" style={{ fontSize: 13 }}>{aberto ? <>Lote aberto <b className="mono">{aberto.numero}</b></> : 'Nenhum lote aberto: o próximo ID bipado abre um novo.'}</div>
-            <div style={{ fontSize: 40, fontWeight: 800, lineHeight: 1.1, color: doLote.length >= TAM_LOTE_TRIAGEM ? 'var(--ok)' : 'var(--navy)' }}>{doLote.length} <span style={{ fontSize: 22 }}>/ {TAM_LOTE_TRIAGEM}</span></div>
+        {ultimo && (ultimo.d ? (() => {
+          const n = numeroCaixa(ultimo.d.modelo)
+          const cheia = !!ultimo.fechouAgora
+          const cor = cheia ? 'var(--warn)' : 'var(--navy)', fundo = cheia ? 'var(--warn-bg)' : 'var(--info-bg)'
+          return (
+            <div className="separacao-resultado" style={{ borderColor: cor, background: fundo }}>
+              <div className="separacao-destino" style={{ color: cor }}>{cheia ? `CAIXA ${n} CHEIA!` : `→ CAIXA ${n}`}</div>
+              <div style={{ fontSize: 18, marginTop: 2 }}><b>{ultimo.d.modelo}</b> · {ultimo.d.qtd}/{TAM_LOTE_TRIAGEM} · lote <span className="mono">{ultimo.d.lote}</span> · ID <b className="mono">{ultimo.d.serial}</b></div>
+              {cheia && <div style={{ marginTop: 8, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                <span>Feche a caixa {n} e cole a etiqueta. A próxima {ultimo.d.modelo} já vai para uma caixa nova.</span>
+                <button type="button" className="btn laranja" onClick={() => abrirEtiqueta(ultimo.fechouAgora)}>🖨 Imprimir etiqueta {ultimo.fechouAgora.numero}</button>
+              </div>}
+              {ultimo.incluidas.length > 1 && <div className="muted" style={{ fontSize: 13, marginTop: 6 }}>{ultimo.incluidas.length} peças incluídas nesta leitura.</div>}
+              {(ultimo.jaNoLote.length > 0 || ultimo.dePedidos.length > 0) && <div style={{ fontSize: 13.5, marginTop: 6, color: 'var(--bad)' }}>
+                {ultimo.jaNoLote.length > 0 && <>Já bipada(s): <span className="mono">{ultimo.jaNoLote.join(', ')}</span>. </>}
+                {ultimo.dePedidos.length > 0 && <>Em pedido aberto: {ultimo.dePedidos.map((x) => `${x.serial} (${x.numero})`).join(', ')}.</>}
+              </div>}
+            </div>
+          )
+        })() : (
+          <div className="separacao-resultado" style={{ borderColor: 'var(--bad)', background: 'var(--bad-bg)' }}>
+            <div className="separacao-destino" style={{ color: 'var(--bad)', fontSize: 30 }}>{ultimo.erro ? 'ERRO AO GRAVAR' : '✕ NÃO ENTROU'}</div>
+            <div style={{ fontSize: 15, marginTop: 4 }}>
+              {ultimo.erro && <>{ultimo.erro}. </>}
+              {ultimo.jaNoLote.length > 0 && <>Já bipada em outro lote: <b className="mono">{ultimo.jaNoLote.join(', ')}</b>. </>}
+              {ultimo.dePedidos.length > 0 && <>Está em pedido aberto: {ultimo.dePedidos.map((x) => `${x.serial} (${x.numero})`).join(', ')}. Separe à parte.</>}
+            </div>
           </div>
-          <div style={{ flex: 1, minWidth: 200 }}>
-            <div className="barra-sep"><div style={{ width: `${pct}%`, background: 'var(--navy)' }} /></div>
-            <div className="muted" style={{ fontSize: 12.5, marginTop: 4 }}>{aberto ? `Faltam ${TAM_LOTE_TRIAGEM - doLote.length} para fechar · ${totaisPorModelo(doLote).map(([m, n]) => `${m} ${n}`).join(' · ') || '—'}` : ''}</div>
-          </div>
-          <button className="btn" disabled={!aberto || !doLote.length || ocupado} onClick={fecharAgora} title="Para a sobra da última caixa">Fechar lote agora ({doLote.length})</button>
-        </div>
+        ))}
 
-        {ret && (
-          <div className={'alerta ' + (ret.jaNoLote.length || ret.dePedidos.length ? 'warn' : 'ok')} style={{ marginTop: 12, display: 'block' }}>
-            {ret.incluidas.length > 0 && <>✓ {ret.incluidas.length} peça(s) incluída(s){ret.incluidas.length === 1 && <> (<span className="mono">{ret.incluidas[0]}</span>)</>}. </>}
-            {ret.jaNoLote.length > 0 && <>Já bipada(s) em outro lote: <span className="mono">{ret.jaNoLote.join(', ')}</span>. </>}
-            {ret.dePedidos.length > 0 && <>Já está(ão) em pedido aberto: {ret.dePedidos.map((d) => `${d.serial} (${d.numero})`).join(', ')}. </>}
-            {ret.erro && <>Erro ao gravar: {ret.erro}. </>}
-            {ret.fechados.length > 0 && <div style={{ marginTop: 6, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              🏷 <b>Lote{ret.fechados.length > 1 ? 's' : ''} fechado{ret.fechados.length > 1 ? 's' : ''}: {ret.fechados.map((l) => l.numero).join(', ')}</b>
-              {ret.fechados.map((l) => <button key={l.id} type="button" className="btn peq laranja" onClick={() => abrirEtiqueta(l)}>🖨 Etiqueta {l.numero}</button>)}
-              <span className="muted" style={{ fontSize: 12.5 }}>Pode continuar bipando: as próximas já vão para o lote seguinte.</span>
-            </div>}
+        {aImprimir.length > 0 && (
+          <div className="alerta warn" style={{ marginTop: 12, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            🏷 <b>Etiquetas para imprimir:</b>
+            {aImprimir.map((l) => <button key={l.id} type="button" className="btn peq laranja" onClick={() => abrirEtiqueta(l)}>🖨 {l.numero}{l.modelo ? ` · ${l.modelo}` : ''}</button>)}
           </div>
         )}
+      </div>
 
-        {doLote.length > 0 && (
-          <div className="tabela-rolagem" style={{ marginTop: 12, maxHeight: 260 }}>
-            <table>
-              <thead><tr><th>#</th><th>ID</th><th>Modelo</th><th>Bipado em</th><th></th></tr></thead>
-              <tbody>{doLote.map((p, i) => (
-                <tr key={p.id}>
-                  <td className="muted">{doLote.length - i}</td><td className="mono"><b>{p.serial}</b></td><td>{p.modelo}</td><td className="muted">{fmtDataHora(p.recebido_em)}</td>
-                  <td><button className="btn peq" title="Tirar do lote (bipada por engano)" onClick={async () => { await removerPecaBipada(user, p); recarregar() }}>✕</button></td>
-                </tr>
-              ))}</tbody>
-            </table>
+      <div className="card">
+        <div className="linha-titulo" style={{ flexWrap: 'wrap', gap: 8 }}>
+          <h3 style={{ margin: 0 }}>Caixas abertas <small className="muted">· uma por modelo</small></h3>
+          <label style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
+            <span style={{ whiteSpace: 'nowrap' }}>Origem (opcional)</span>
+            <input type="text" value={info.observacao || ''} onChange={(e) => setInfo({ ...info, observacao: e.target.value })} placeholder="Ex.: caixa grande A" style={{ minWidth: 180 }} />
+          </label>
+        </div>
+        {!caixas.length ? <div className="vazio">Nenhuma caixa aberta: bipe uma peça e o sistema abre a caixa do modelo dela.</div> : (
+          <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))', gap: 10 }}>
+            {caixas.map((cx) => (
+              <div key={cx.lote.id} style={{ border: '2px solid ' + (ultimo?.d?.loteId === cx.lote.id ? 'var(--navy)' : 'var(--line)'), borderRadius: 12, padding: 12 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+                  <b style={{ fontSize: 22 }}>Caixa {cx.n}</b><span className="mono muted" style={{ fontSize: 12 }}>{cx.lote.numero}</span>
+                </div>
+                <div style={{ fontSize: 16, fontWeight: 700 }}>{cx.modelo}</div>
+                <div style={{ fontSize: 30, fontWeight: 800, color: 'var(--navy)', lineHeight: 1.1 }}>{cx.pecas.length}<span style={{ fontSize: 16 }}> / {TAM_LOTE_TRIAGEM}</span></div>
+                <div className="barra-sep" style={{ margin: '6px 0' }}><div style={{ width: `${Math.round((cx.pecas.length / TAM_LOTE_TRIAGEM) * 100)}%`, background: 'var(--navy)' }} /></div>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  <button className="btn peq" disabled={ocupado || !cx.pecas.length} onClick={() => fecharAgora(cx)} title="Para a sobra: fecha com menos de 30">Fechar agora</button>
+                  <button className="btn peq" onClick={() => setVerPecas(verPecas === cx.lote.id ? null : cx.lote.id)}>{verPecas === cx.lote.id ? 'Esconder' : 'Ver peças'}</button>
+                </div>
+                {verPecas === cx.lote.id && (
+                  <div style={{ maxHeight: 200, overflow: 'auto', marginTop: 6 }}>
+                    {[...cx.pecas].sort((a, b) => String(b.recebido_em).localeCompare(String(a.recebido_em))).map((p) => (
+                      <div key={p.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, padding: '2px 0' }}>
+                        <span className="mono">{p.serial}</span>
+                        <button className="btn peq" title="Tirar da caixa (bipada por engano)" onClick={async () => { await removerPecaBipada(user, p); recarregar(); campo.current?.focus() }}>✕</button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))}
           </div>
         )}
       </div>
@@ -161,11 +215,12 @@ export default function TriagemLotes() {
         {!lotes.length ? <div className="vazio">Nenhum lote ainda.</div> : (
           <div className="tabela-rolagem">
             <table>
-              <thead><tr><th>Lote</th><th>Situação</th><th>Peças</th><th>Caixa / obs.</th><th>Fechado em</th><th>Pedido (tratativa)</th><th></th></tr></thead>
+              <thead><tr><th>Lote</th><th>Situação</th><th>Modelo</th><th>Peças</th><th>Origem</th><th>Fechado em</th><th>Pedido (tratativa)</th><th></th></tr></thead>
               <tbody>{lotes.map((l) => (
                 <tr key={l.id}>
                   <td className="mono"><b>{l.numero}</b></td>
                   <td><BadgeLote s={l.status} /></td>
+                  <td>{modeloDoLote(l)}</td>
                   <td>{l.qtd ?? pecasDe(l.id).length}</td>
                   <td>{l.observacao || '—'}</td>
                   <td className="muted">{l.concluido_em ? fmtDataHora(l.concluido_em) : '—'}</td>

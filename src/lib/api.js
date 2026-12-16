@@ -1192,28 +1192,34 @@ export async function abrirLoteTriagem(user, { cliente, observacao } = {}) {
   return lote
 }
 
-// Bipa (ou cola) IDs: enche o lote aberto e, ao completar 30, fecha e continua num lote novo.
-export async function biparTriagem(user, { loteId, cliente, observacao }, seriaisBrutos) {
+// Bipa (ou cola) IDs separando POR MODELO: cada modelo tem o seu lote (caixa) aberto. A peça vai
+// para a caixa do modelo dela; ao completar 30, aquela caixa fecha e o próximo daquele modelo abre outra.
+// destinos: para cada ID incluído, em qual lote/modelo entrou e quantas a caixa ficou.
+export async function biparTriagem(user, { observacao } = {}, seriaisBrutos) {
   const seriais = [...new Set(seriaisBrutos)]
-  const res = { incluidas: [], jaNoLote: [], dePedidos: [], fechados: [], lote: null }
-  let lote = loteId ? (await db.list('lotes_sc', { id: loteId }))[0] : null
-  if (lote && lote.status !== 'Recebendo') lote = null
-  let fila = [...seriais]
-  // sem lote informado (ou já fechado): usa o lote de triagem aberto, se houver, antes de abrir outro
-  const abertoNoBanco = async () => (await db.list('lotes_sc', { recebimento_via: VIA_TRIAGEM, status: 'Recebendo' }))
-    .sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)))[0] || null
-  while (fila.length) {
-    if (!lote) lote = await abertoNoBanco()
-    if (!lote) lote = await abrirLoteTriagem(user, { cliente, observacao })
-    const qtd = (await db.list('pecas', { lote_sc_id: lote.id })).length
-    const cabe = TAM_LOTE_TRIAGEM - qtd
-    if (cabe <= 0) { res.fechados.push(await concluirLoteSc(user, lote.id)); lote = null; continue }
-    const parte = fila.splice(0, cabe)
-    const r = await incluirListaNoLoteSc(user, lote.id, parte)
-    res.incluidas.push(...r.incluidas); res.jaNoLote.push(...r.jaNoLote); res.dePedidos.push(...r.dePedidos)
-    if (qtd + r.incluidas.length >= TAM_LOTE_TRIAGEM) { res.fechados.push(await concluirLoteSc(user, lote.id)); lote = null }
+  const res = { incluidas: [], jaNoLote: [], dePedidos: [], fechados: [], destinos: [] }
+  const abertos = await db.list('lotes_sc', { recebimento_via: VIA_TRIAGEM, status: 'Recebendo' })
+  const pecasAbertas = abertos.length ? await db.list('pecas', { lote_sc_id: abertos.map((l) => l.id) }) : []
+  const caixas = abertos.map((l) => {
+    const ps = pecasAbertas.filter((p) => p.lote_sc_id === l.id)
+    return { lote: l, modelo: ps[0]?.modelo || null, qtd: ps.length }
+  }).sort((a, b) => String(a.lote.criado_em).localeCompare(String(b.lote.criado_em)))
+  const porModelo = new Map()
+  for (const s of seriais) { const m = modeloPorId(s); if (!porModelo.has(m)) porModelo.set(m, []); porModelo.get(m).push(s) }
+  for (const [modelo, lista] of porModelo) {
+    const fila = [...lista]
+    while (fila.length) {
+      let cx = caixas.find((c) => c.modelo === modelo) || caixas.find((c) => !c.modelo && !c.qtd)
+      if (!cx) { cx = { lote: await abrirLoteTriagem(user, { observacao }), modelo, qtd: 0 }; caixas.push(cx) }
+      cx.modelo = modelo
+      const cabe = TAM_LOTE_TRIAGEM - cx.qtd
+      if (cabe <= 0) { res.fechados.push({ ...(await concluirLoteSc(user, cx.lote.id)), modelo }); caixas.splice(caixas.indexOf(cx), 1); continue }
+      const r = await incluirListaNoLoteSc(user, cx.lote.id, fila.splice(0, cabe))
+      for (const s of r.incluidas) { cx.qtd++; res.destinos.push({ serial: s, modelo, lote: cx.lote.numero, loteId: cx.lote.id, qtd: cx.qtd }) }
+      res.incluidas.push(...r.incluidas); res.jaNoLote.push(...r.jaNoLote); res.dePedidos.push(...r.dePedidos)
+      if (cx.qtd >= TAM_LOTE_TRIAGEM) { res.fechados.push({ ...(await concluirLoteSc(user, cx.lote.id)), modelo }); caixas.splice(caixas.indexOf(cx), 1) }
+    }
   }
-  res.lote = lote
   return res
 }
 
