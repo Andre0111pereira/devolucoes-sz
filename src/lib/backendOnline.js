@@ -27,6 +27,7 @@ export function backendOnline() {
     { id: 'u-lab', nome: 'Laboratório', perfil: 'laboratorio' },
     { id: 'u-gestao', nome: 'Gestão', perfil: 'gestao' },
     { id: 'u-recebimento', nome: 'Recebimento', perfil: 'recebimento' },
+    { id: 'u-tecnico', nome: 'Técnico', perfil: 'tecnico' },
   ]
   const authOuv = new Set()
 

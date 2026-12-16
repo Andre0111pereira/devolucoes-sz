@@ -48,7 +48,7 @@ function supabaseBackend() {
       // Na tela e no registro aparece o perfil (Suporte, Laboratório, Gestão), não o nome da pessoa.
       // Quem fez cada ação continua identificado pelo id do usuário na auditoria do banco.
       const perfil = p?.perfil || 'suporte'
-      perfilCache = { id: u.id, email: u.email, nome: { suporte: 'Suporte', laboratorio: 'Laboratório', gestao: 'Gestão', recebimento: 'Recebimento' }[perfil], perfil }
+      perfilCache = { id: u.id, email: u.email, nome: { suporte: 'Suporte', laboratorio: 'Laboratório', gestao: 'Gestão', recebimento: 'Recebimento', tecnico: 'Técnico' }[perfil], perfil }
       return perfilCache
     },
     async login(email, senha) {
@@ -234,6 +234,7 @@ function demoBackend() {
     { id: 'u-lab', nome: 'Laboratório', perfil: 'laboratorio', email: 'laboratorio@exemplo' },
     { id: 'u-gestao', nome: 'Gestão', perfil: 'gestao', email: 'gestao@exemplo' },
     { id: 'u-recebimento', nome: 'Recebimento', perfil: 'recebimento', email: 'recebimento@exemplo' },
+    { id: 'u-tecnico', nome: 'Técnico', perfil: 'tecnico', email: 'tecnico@exemplo' },
   ]
   const authOuv = new Set()
 

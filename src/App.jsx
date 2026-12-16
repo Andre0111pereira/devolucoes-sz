@@ -59,16 +59,16 @@ const ABAS = [
   { id: 'recebimento', icone: '🚚', grupo: 'Recebimento', dica: 'avise o laboratório que chegaram equipamentos', nome: 'Avisos de chegada', perfis: ['recebimento', 'gestao'], C: Recebimento },
   { id: 'pendencias', icone: '⏳', grupo: 'Retornos de assistência', dica: 'IDs trocados em assistência que o cliente ainda não devolveu', nome: 'Pendências de retorno', perfis: ['suporte', 'laboratorio', 'gestao'], C: Pendencias },
   { id: 'javoltaram', icone: '✅', grupo: 'Retornos de assistência', dica: 'IDs de assistência que já voltaram', nome: 'Retornos concluídos', perfis: ['suporte', 'laboratorio', 'gestao'], C: JaVoltaram },
-  { id: 'analise', icone: '🔬', grupo: 'Laboratório', dica: 'analise as peças recebidas e gere o laudo', nome: 'Análise e baixa', perfis: ['laboratorio', 'gestao'], C: Analise },
+  { id: 'analise', icone: '🔬', grupo: 'Laboratório', dica: 'analise as peças recebidas e gere o laudo', nome: 'Análise e baixa', perfis: ['laboratorio', 'gestao', 'tecnico'], C: Analise },
   { id: 'destinacao', icone: '🏁', grupo: 'Laboratório', dica: 'dê o destino final às peças depois da decisão do Suporte', nome: 'Destinação final', perfis: ['laboratorio', 'gestao'], C: Destinacao },
-  { id: 'separacao', icone: '🗂', grupo: 'Laboratório', dica: 'bipe as peças analisadas para saber o que vai para a Logística (reutilização) e o que vai para a Manutenção; gera o Excel', nome: 'Separação para envio', perfis: ['laboratorio', 'gestao'], C: Separacao },
-  { id: 'pedidos', icone: '📄', grupo: 'Laboratório', dica: 'consulte pedidos e laudos', nome: 'Pedidos e laudos', perfis: ['laboratorio'], C: PedidosLab },
+  { id: 'separacao', icone: '🗂', grupo: 'Laboratório', dica: 'bipe as peças analisadas para saber o que vai para a Logística (reutilização) e o que vai para a Manutenção; gera o Excel', nome: 'Separação para envio', perfis: ['laboratorio', 'gestao', 'tecnico'], C: Separacao },
+  { id: 'pedidos', icone: '📄', grupo: 'Laboratório', dica: 'consulte pedidos e laudos', nome: 'Pedidos e laudos', perfis: ['laboratorio', 'tecnico'], C: PedidosLab },
   { id: 'suntech', icone: '🛠', grupo: 'Laboratório', dica: 'lotes enviados para conserto na Suntech', nome: 'Suntech', perfis: [], C: Suntech /* fora do menu a pedido; a tela continua no código */ },
   { id: 'tv', icone: '📺', grupo: 'Gestão', dica: 'painel para a TV', nome: 'Painel TV', perfis: ['suporte', 'laboratorio', 'gestao'], C: PainelTV },
   { id: 'indicadores', icone: '📊', grupo: 'Gestão', dica: 'números do período e exportação', nome: 'Indicadores', perfis: ['gestao'], C: Indicadores },
   { id: 'config', icone: '⚙️', grupo: 'Gestão', dica: 'parâmetros, listas, clientes e auditoria', nome: 'Configurações e auditoria', perfis: ['gestao'], C: Configuracoes },
 ]
-const NOME_PERFIL = { suporte: 'Suporte', laboratorio: 'Laboratório', gestao: 'Gestão', recebimento: 'Recebimento' }
+const NOME_PERFIL = { suporte: 'Suporte', laboratorio: 'Laboratório', gestao: 'Gestão', recebimento: 'Recebimento', tecnico: 'Técnico' }
 
 function useHash() {
   const rota = () => location.hash.replace(/^#\/?/, '')

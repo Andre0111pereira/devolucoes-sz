@@ -634,3 +634,16 @@ alter table public.pecas add column if not exists analise_rascunho jsonb;
 alter table public.pedidos add column if not exists resultado_email_em timestamptz;
 alter table public.pedidos add column if not exists resultado_email_para text;
 alter table public.pedidos add column if not exists resultado_email_erro text;
+
+-- =====================================================================
+-- Perfil "tecnico": análise técnica das peças (Análise e baixa, Pedidos e laudos, Separação).
+-- Rode uma vez no SQL Editor do Supabase.
+-- =====================================================================
+do $$ declare c text; begin
+  for c in select conname from pg_constraint where conrelid = 'public.profiles'::regclass and contype = 'c'
+            and pg_get_constraintdef(oid) ilike '%perfil%' loop
+    execute format('alter table public.profiles drop constraint %I', c);
+  end loop;
+end $$;
+alter table public.profiles add constraint profiles_perfil_check
+  check (perfil in ('suporte','laboratorio','gestao','recebimento','tecnico'));
