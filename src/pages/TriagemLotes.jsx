@@ -33,21 +33,41 @@ export default function TriagemLotes() {
     try { mostrarLaudo(await etiquetaLote(lote.id), lote.numero, null, `Etiqueta ${lote.numero}`) } catch (e) { avisar('Não foi possível gerar a etiqueta: ' + e.message) }
   }
 
-  const bipar = async (e) => {
+  // O campo nunca trava: cada leitura entra numa fila e é gravada em ordem, enquanto se continua bipando.
+  const fila = useRef([])
+  const gravando = useRef(false)
+  const loteAtual = useRef(undefined) // lote em uso durante a fila (antes de a tela recarregar)
+  const [naFila, setNaFila] = useState(0)
+  const processar = async () => {
+    if (gravando.current) return
+    gravando.current = true
+    while (fila.current.length) {
+      const ids = fila.current.splice(0, fila.current.length)
+      setNaFila(0)
+      try {
+        const loteId = loteAtual.current !== undefined ? loteAtual.current : aberto?.id
+        const r = await biparTriagem(user, { loteId, observacao: info.observacao }, ids)
+        loteAtual.current = r.lote?.id || null
+        setRet((ant) => (r.fechados.length || !ant?.fechados?.length ? r : { ...r, fechados: ant.fechados }))
+        bipe(r.incluidas.length > 0 && !r.jaNoLote.length && !r.dePedidos.length)
+      } catch (er) { bipe(false); setRet({ incluidas: [], jaNoLote: [], dePedidos: [], fechados: [], erro: er.message }) }
+    }
+    gravando.current = false
+    loteAtual.current = undefined
+    recarregar()
+    campo.current?.focus()
+  }
+  const bipar = (e) => {
     e.preventDefault()
     const { ids } = parseIds(leitura)
     setLeitura('')
-    if (!ids.length) return
-    setOcupado(true)
-    try {
-      const r = await biparTriagem(user, { loteId: aberto?.id, observacao: info.observacao }, ids)
-      setRet(r); bipe(r.incluidas.length > 0 && !r.jaNoLote.length && !r.dePedidos.length)
-      recarregar()
-      if (r.fechados.length) abrirEtiqueta(r.fechados[r.fechados.length - 1])
-    } catch (er) { avisar('Erro ao bipar: ' + er.message); bipe(false) }
-    setOcupado(false)
     campo.current?.focus()
+    if (!ids.length) return
+    fila.current.push(...ids); setNaFila(fila.current.length)
+    processar()
   }
+  // volta o cursor para o campo depois de qualquer ação na tela
+  useEffect(() => { if (!ocupado) campo.current?.focus() }, [ocupado])
 
   const fecharAgora = async () => {
     if (!aberto || !doLote.length) return
@@ -86,13 +106,14 @@ export default function TriagemLotes() {
         <div className="muted" style={{ fontSize: 12.5, margin: '-4px 0 10px' }}>Vale para os próximos lotes abertos{aberto ? ` (o lote ${aberto.numero} já está aberto)` : ''}.</div>
 
         <form onSubmit={bipar} style={{ display: 'flex', gap: 8 }}>
-          <input ref={campo} className="bip-input" style={{ flex: 1 }} value={leitura} onChange={(e) => setLeitura(e.target.value)} disabled={ocupado}
+          <input ref={campo} className="bip-input" style={{ flex: 1 }} value={leitura} onChange={(e) => setLeitura(e.target.value)}
             placeholder="Bipe o ID da peça (ou cole vários)" aria-label="Bipe o ID da peça" autoComplete="off" />
-          <button className="btn primario" disabled={ocupado}>OK</button>
+          <button className="btn primario">OK</button>
         </form>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', marginTop: 14 }}>
           <div>
+            {naFila > 0 && <div className="muted" style={{ fontSize: 12.5 }}>⏳ gravando {naFila}…</div>}
             <div className="muted" style={{ fontSize: 13 }}>{aberto ? <>Lote aberto <b className="mono">{aberto.numero}</b></> : 'Nenhum lote aberto: o próximo ID bipado abre um novo.'}</div>
             <div style={{ fontSize: 40, fontWeight: 800, lineHeight: 1.1, color: doLote.length >= TAM_LOTE_TRIAGEM ? 'var(--ok)' : 'var(--navy)' }}>{doLote.length} <span style={{ fontSize: 22 }}>/ {TAM_LOTE_TRIAGEM}</span></div>
           </div>
@@ -108,7 +129,12 @@ export default function TriagemLotes() {
             {ret.incluidas.length > 0 && <>✓ {ret.incluidas.length} peça(s) incluída(s){ret.incluidas.length === 1 && <> (<span className="mono">{ret.incluidas[0]}</span>)</>}. </>}
             {ret.jaNoLote.length > 0 && <>Já bipada(s) em outro lote: <span className="mono">{ret.jaNoLote.join(', ')}</span>. </>}
             {ret.dePedidos.length > 0 && <>Já está(ão) em pedido aberto: {ret.dePedidos.map((d) => `${d.serial} (${d.numero})`).join(', ')}. </>}
-            {ret.fechados.length > 0 && <div style={{ marginTop: 4 }}>🏷 <b>Lote{ret.fechados.length > 1 ? 's' : ''} fechado{ret.fechados.length > 1 ? 's' : ''}: {ret.fechados.map((l) => l.numero).join(', ')}</b> — imprima a etiqueta e cole no saco/caixa. Quando quiser, inicie a tratativa na lista abaixo.</div>}
+            {ret.erro && <>Erro ao gravar: {ret.erro}. </>}
+            {ret.fechados.length > 0 && <div style={{ marginTop: 6, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              🏷 <b>Lote{ret.fechados.length > 1 ? 's' : ''} fechado{ret.fechados.length > 1 ? 's' : ''}: {ret.fechados.map((l) => l.numero).join(', ')}</b>
+              {ret.fechados.map((l) => <button key={l.id} type="button" className="btn peq laranja" onClick={() => abrirEtiqueta(l)}>🖨 Etiqueta {l.numero}</button>)}
+              <span className="muted" style={{ fontSize: 12.5 }}>Pode continuar bipando: as próximas já vão para o lote seguinte.</span>
+            </div>}
           </div>
         )}
 

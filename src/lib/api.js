@@ -1199,7 +1199,11 @@ export async function biparTriagem(user, { loteId, cliente, observacao }, seriai
   let lote = loteId ? (await db.list('lotes_sc', { id: loteId }))[0] : null
   if (lote && lote.status !== 'Recebendo') lote = null
   let fila = [...seriais]
+  // sem lote informado (ou já fechado): usa o lote de triagem aberto, se houver, antes de abrir outro
+  const abertoNoBanco = async () => (await db.list('lotes_sc', { recebimento_via: VIA_TRIAGEM, status: 'Recebendo' }))
+    .sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)))[0] || null
   while (fila.length) {
+    if (!lote) lote = await abertoNoBanco()
     if (!lote) lote = await abrirLoteTriagem(user, { cliente, observacao })
     const qtd = (await db.list('pecas', { lote_sc_id: lote.id })).length
     const cabe = TAM_LOTE_TRIAGEM - qtd
