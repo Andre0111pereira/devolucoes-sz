@@ -3,9 +3,8 @@
 // número e etiqueta (entrada sistêmica); depois a operação inicia a tratativa (análise) e dá a destinação.
 import React, { useEffect, useRef, useState } from 'react'
 import { useApp } from '../contexto.jsx'
-import { mostrarLaudo } from '../componentes.jsx'
 import { BadgeLote } from './LotesSc.jsx'
-import { TAM_LOTE_TRIAGEM, VIA_TRIAGEM, biparTriagem, concluirLoteSc, etiquetaLote, iniciarTratativaLote, removerPecaBipada } from '../lib/api.js'
+import { TAM_LOTE_TRIAGEM, VIA_TRIAGEM, biparTriagem, concluirLoteSc, iniciarTratativaLote, reimprimirEtiquetaTriagem, removerPecaBipada } from '../lib/api.js'
 import { fmtDataHora, parseIds } from '../lib/regras.js'
 import { avisar, confirmar } from '../lib/dialogos.js'
 
@@ -27,7 +26,6 @@ export default function TriagemLotes() {
   const [info, setInfo] = useState(ler) // { observacao } — vale para os próximos lotes
   const [leitura, setLeitura] = useState('')
   const [ultimo, setUltimo] = useState(null) // resultado da última leitura
-  const [aImprimir, setAImprimir] = useState([]) // lotes que fecharam e ainda não tiveram a etiqueta aberta
   const [verPecas, setVerPecas] = useState(null)
   const [ocupado, setOcupado] = useState(false)
   const [mapaCx, setMapaCx] = useState(lerCx)
@@ -56,9 +54,11 @@ export default function TriagemLotes() {
   }, [abertos.map((c) => c.modelo + c.lote.id).join()])
   const caixas = abertos.map((c) => ({ ...c, n: numeroCaixa(c.modelo) })).sort((a, b) => a.n - b.n)
 
-  const abrirEtiqueta = async (lote) => {
-    setAImprimir((l) => l.filter((x) => x.id !== lote.id))
-    try { mostrarLaudo(await etiquetaLote(lote.id), lote.numero, null, `Etiqueta ${lote.numero}`) } catch (e) { avisar('Não foi possível gerar a etiqueta: ' + e.message) }
+  // As etiquetas saem sozinhas na Zebra quando o lote fecha; aqui é só para reimprimir.
+  const reimprimir = async (lote) => {
+    try { await reimprimirEtiquetaTriagem(user, lote); recarregar(); avisar(`Etiquetas do lote ${lote.numero} enviadas de novo para a Zebra.`) }
+    catch (e) { avisar('Não foi possível pedir a reimpressão: ' + e.message) }
+    campo.current?.focus()
   }
 
   // O campo nunca trava: cada leitura entra numa fila e é gravada em ordem, enquanto se continua bipando.
@@ -76,7 +76,6 @@ export default function TriagemLotes() {
         const d = r.destinos[r.destinos.length - 1]
         const fechouAgora = d && r.fechados.find((l) => l.id === d.loteId)
         setUltimo({ ...r, d, fechouAgora })
-        if (r.fechados.length) setAImprimir((l) => [...r.fechados, ...l.filter((x) => !r.fechados.some((f) => f.id === x.id))])
         bipe(r.fechados.length ? 'cheia' : r.incluidas.length && !r.jaNoLote.length && !r.dePedidos.length ? 'ok' : 'erro')
         recarregar()
       } catch (er) { bipe('erro'); setUltimo({ incluidas: [], jaNoLote: [], dePedidos: [], fechados: [], destinos: [], erro: er.message }) }
@@ -99,7 +98,7 @@ export default function TriagemLotes() {
   const fecharAgora = async (cx) => {
     if (!(await confirmar(`Fechar a caixa ${cx.n} (${cx.modelo}) com ${cx.pecas.length} peça(s)? Lote ${cx.lote.numero}.`))) return
     setOcupado(true)
-    try { const l = await concluirLoteSc(user, cx.lote.id); recarregar(); abrirEtiqueta(l) } catch (er) { avisar(er.message) }
+    try { await concluirLoteSc(user, cx.lote.id); recarregar(); avisar(`Caixa ${cx.n} fechada (lote ${cx.lote.numero}). As etiquetas saem na Zebra.`) } catch (er) { avisar(er.message) }
     setOcupado(false)
   }
 
@@ -120,7 +119,7 @@ export default function TriagemLotes() {
       <p className="muted" style={{ marginTop: -4 }}>
         Peças internas (voltaram de devolução já tratadas ou acumularam por falha) — sem cliente e sem o Suporte. Bipe as peças misturadas:
         o sistema <b>separa por modelo</b> e diz em qual <b>caixa</b> colocar. Quando uma caixa chega a <b>{TAM_LOTE_TRIAGEM} peças</b>, ela fecha sozinha,
-        ganha o número do lote e a <b>etiqueta</b>. Depois clique em <b>▶ Iniciar tratativa</b>: o lote vai para a Análise e baixa e, na validação final, direto para a destinação.
+        ganha o número do lote e as <b>etiquetas saem sozinhas na Zebra</b> (caixa + IDs). Depois clique em <b>▶ Iniciar tratativa</b>: o lote vai para a Análise e baixa e, na validação final, direto para a destinação.
       </p>
 
       <div className="card">
@@ -140,8 +139,8 @@ export default function TriagemLotes() {
               <div className="separacao-destino" style={{ color: cor }}>{cheia ? `CAIXA ${n} CHEIA!` : `→ CAIXA ${n}`}</div>
               <div style={{ fontSize: 18, marginTop: 2 }}><b>{ultimo.d.modelo}</b> · {ultimo.d.qtd}/{TAM_LOTE_TRIAGEM} · lote <span className="mono">{ultimo.d.lote}</span> · ID <b className="mono">{ultimo.d.serial}</b></div>
               {cheia && <div style={{ marginTop: 8, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                <span>Feche a caixa {n} e cole as etiquetas (caixa + IDs). A próxima {ultimo.d.modelo} já vai para uma caixa nova.</span>
-                <button type="button" className="btn laranja" onClick={() => abrirEtiqueta(ultimo.fechouAgora)}>🖨 Imprimir etiquetas {ultimo.fechouAgora.numero}</button>
+                <span>🏷 As etiquetas (caixa + IDs) estão saindo na Zebra: feche a caixa {n} e cole. A próxima {ultimo.d.modelo} já vai para uma caixa nova.</span>
+                <button type="button" className="btn peq" onClick={() => reimprimir(ultimo.fechouAgora)}>🖨 Reimprimir</button>
               </div>}
               {ultimo.incluidas.length > 1 && <div className="muted" style={{ fontSize: 13, marginTop: 6 }}>{ultimo.incluidas.length} peças incluídas nesta leitura.</div>}
               {(ultimo.jaNoLote.length > 0 || ultimo.dePedidos.length > 0) && <div style={{ fontSize: 13.5, marginTop: 6, color: 'var(--bad)' }}>
@@ -161,12 +160,6 @@ export default function TriagemLotes() {
           </div>
         ))}
 
-        {aImprimir.length > 0 && (
-          <div className="alerta warn" style={{ marginTop: 12, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-            🏷 <b>Etiquetas para imprimir:</b>
-            {aImprimir.map((l) => <button key={l.id} type="button" className="btn peq laranja" onClick={() => abrirEtiqueta(l)}>🖨 {l.numero}{l.modelo ? ` · ${l.modelo}` : ''}</button>)}
-          </div>
-        )}
       </div>
 
       <div className="card">
@@ -227,7 +220,7 @@ export default function TriagemLotes() {
                   <td className="mono">{l.pedido_numero ? <>{l.pedido_numero} <span className="muted" style={{ fontFamily: 'inherit', fontSize: 12 }}>· {dados.pedidos.find((p) => p.id === l.pedido_id)?.status || ''}</span></> : '—'}</td>
                   <td style={{ whiteSpace: 'nowrap' }}>
                     {l.status === 'Lote fechado' && <button className="btn peq primario" disabled={ocupado} onClick={() => iniciar([l])}>▶ Iniciar tratativa</button>}{' '}
-                    <button className="btn peq laranja" disabled={!pecasDe(l.id).length} onClick={() => abrirEtiqueta(l)}>🏷 Etiqueta</button>
+                    {l.status !== 'Recebendo' && <button className="btn peq laranja" disabled={!pecasDe(l.id).length} onClick={() => reimprimir(l)} title={l.etiqueta_pedida_em ? `Última vez pedida: ${fmtDataHora(l.etiqueta_pedida_em)}` : ''}>🖨 Reimprimir na Zebra</button>}
                   </td>
                 </tr>
               ))}</tbody>

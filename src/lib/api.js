@@ -491,7 +491,8 @@ export async function concluirLoteSc(user, loteId) {
   for (const p of pecas) totais[p.modelo] = (totais[p.modelo] || 0) + 1
   // Lote de triagem fica só com a operação: fecha (entrada sistêmica) sem avisar o Suporte.
   if (lote.recebimento_via === VIA_TRIAGEM) {
-    const fechado = await db.update('lotes_sc', loteId, { status: 'Lote fechado', concluido_em: agora(), qtd: pecas.length, totais })
+    // etiqueta_pedida_em: o servidor de etiquetas põe as etiquetas (caixa + IDs) na fila da Zebra
+    const fechado = await db.update('lotes_sc', loteId, { status: 'Lote fechado', concluido_em: agora(), qtd: pecas.length, totais, etiqueta_pedida_em: agora() })
     await auditar(user, `Fechou o lote de triagem ${lote.numero}: ${pecas.length} peça(s)`, 'lote_sc', loteId, totais)
     return fechado
   }
@@ -1240,9 +1241,9 @@ export async function iniciarTratativaLote(user, loteId) {
   return atualizado
 }
 
-export async function etiquetaLote(loteId) {
-  const [lote] = await db.list('lotes_sc', { id: loteId })
-  const pecas = await db.list('pecas', { lote_sc_id: loteId })
-  const { gerarEtiquetaLote } = await import('./etiqueta.js')
-  return gerarEtiquetaLote({ lote, pecas })
+// Pede (de novo) as etiquetas do lote na Zebra: o servidor de etiquetas vê a marcação e põe na fila.
+export async function reimprimirEtiquetaTriagem(user, lote) {
+  const r = await db.update('lotes_sc', lote.id, { etiqueta_pedida_em: agora() })
+  await auditar(user, `Pediu a reimpressão das etiquetas do lote de triagem ${lote.numero}`, 'lote_sc', lote.id)
+  return r
 }
