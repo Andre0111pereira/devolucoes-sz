@@ -647,3 +647,18 @@ do $$ declare c text; begin
 end $$;
 alter table public.profiles add constraint profiles_perfil_check
   check (perfil in ('suporte','laboratorio','gestao','recebimento','tecnico'));
+
+-- =====================================================================
+-- Triagem em lotes de 30 (só a operação, sem o Suporte): lote fechado e pedido aberto pela operação.
+-- =====================================================================
+do $$ declare c text; begin
+  for c in select conname from pg_constraint where conrelid = 'public.lotes_sc'::regclass and contype = 'c'
+            and pg_get_constraintdef(oid) ilike '%status%' loop
+    execute format('alter table public.lotes_sc drop constraint %I', c);
+  end loop;
+end $$;
+alter table public.lotes_sc add constraint lotes_sc_status_check
+  check (status in ('Recebendo','Lote fechado','Aguardando Suporte','Convertido em pedido','Encerrado','Cancelado'));
+drop policy if exists "pedidos insert triagem" on public.pedidos;
+create policy "pedidos insert triagem" on public.pedidos for insert to authenticated
+  with check (meu_perfil() in ('laboratorio','recebimento','tecnico') and origem = 'Triagem em lotes');

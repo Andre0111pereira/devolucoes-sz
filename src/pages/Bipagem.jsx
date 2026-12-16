@@ -188,7 +188,7 @@ export default function Bipagem({ irPara }) {
   const aguardando = dados.pedidos.filter((p) => aguardandoIds(p) && !analiseFechada(p))
   const focoLote = dados.lotesSc.find((l) => l.id === focoLoteId && l.status === 'Recebendo')
   const pecasLote = focoLote ? dados.pecas.filter((p) => p.lote_sc_id === focoLote.id && !p.pedido_id) : []
-  const lotesRecebendo = dados.lotesSc.filter((l) => l.status === 'Recebendo')
+  const lotesRecebendo = dados.lotesSc.filter((l) => l.status === 'Recebendo' && l.recebimento_via !== 'Triagem em lotes') // os de triagem ficam na tela própria
   // Instruções do Suporte para peças sem conhecimento:
   //  - devolver/outro: ficam até o laboratório clicar em Feito;
   //  - enviadas a um pedido: ficam até a peça ser analisada (sai sozinha).

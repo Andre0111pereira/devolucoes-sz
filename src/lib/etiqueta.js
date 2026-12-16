@@ -69,7 +69,7 @@ export function gerarEtiquetaLote({ lote, pecas }) {
   doc.setFontSize(8)
   let iy = 78
   const linhaInfo = (rot, val) => { if (!val) return; doc.setFont('helvetica', 'bold'); doc.text(rot, M, iy); doc.setFont('helvetica', 'normal'); doc.text(String(val).slice(0, 52), M + 22, iy); iy += 4.2 }
-  linhaInfo('Cliente:', lote.cliente || 'a identificar')
+  linhaInfo('Origem:', 'Triagem interna')
   linhaInfo('Caixa/obs.:', lote.observacao)
   linhaInfo('Fechado em:', fmtDataHora(lote.concluido_em || lote.criado_em))
   linhaInfo('Por:', lote.criado_por_nome)
@@ -84,6 +84,6 @@ export function gerarEtiquetaLote({ lote, pecas }) {
     doc.text(s, M + c * col, iy + r * 3.6)
   })
   doc.setFont('helvetica', 'normal'); doc.setFontSize(6.5)
-  doc.text('Próximo passo: o Suporte gera o pedido (tratativa) e o laboratório analisa.', L / 2, 146, { align: 'center' })
+  doc.text('Próximo passo: iniciar a tratativa (análise no laboratório) e depois a destinação.', L / 2, 146, { align: 'center' })
   return doc.output('blob')
 }

@@ -6,7 +6,7 @@ import { CamposAtendimento } from '../atendimento.jsx'
 import { criarLoteSc, encerrarLoteSc, gerarPedidoDoLote } from '../lib/api.js'
 import { FORMAS_ENVIO, atendimentoVazio, fmtData, fmtDataHora, totaisPorModelo } from '../lib/regras.js'
 
-const COR = { Recebendo: 'b-info', 'Aguardando Suporte': 'b-bad', 'Convertido em pedido': 'b-ok', Encerrado: 'b-neutro', Cancelado: 'b-neutro' }
+const COR = { Recebendo: 'b-info', 'Lote fechado': 'b-warn', 'Aguardando Suporte': 'b-bad', 'Convertido em pedido': 'b-ok', Encerrado: 'b-neutro', Cancelado: 'b-neutro' }
 export const BadgeLote = ({ s }) => <span className={'badge ' + (COR[s] || 'b-neutro')}>{s}</span>
 
 export const resumoTotais = (pecas) => totaisPorModelo(pecas).map(([m, n]) => `${m} ${n}`).join(' · ')

@@ -489,6 +489,12 @@ export async function concluirLoteSc(user, loteId) {
   const pecas = await db.list('pecas', { lote_sc_id: loteId })
   const totais = {}
   for (const p of pecas) totais[p.modelo] = (totais[p.modelo] || 0) + 1
+  // Lote de triagem fica só com a operação: fecha (entrada sistêmica) sem avisar o Suporte.
+  if (lote.recebimento_via === VIA_TRIAGEM) {
+    const fechado = await db.update('lotes_sc', loteId, { status: 'Lote fechado', concluido_em: agora(), qtd: pecas.length, totais })
+    await auditar(user, `Fechou o lote de triagem ${lote.numero}: ${pecas.length} peça(s)`, 'lote_sc', loteId, totais)
+    return fechado
+  }
   const atualizado = await db.update('lotes_sc', loteId, { status: 'Aguardando Suporte', concluido_em: agora(), qtd: pecas.length, totais })
   await auditar(user, `Concluiu o recebimento sem pedido ${lote.numero}: ${pecas.length} peça(s)`, 'lote_sc', loteId, totais)
   avisarSuporte(`Recebimento sem pedido ${lote.numero}${lote.cliente ? ` · ${lote.cliente}` : ''} · ${pecas.length} peça(s)`,
@@ -828,8 +834,11 @@ export async function concluirAnalise(user, pedidoId) {
   await completarComunicacao((await db.list('pecas', { pedido_id: pedidoId })).filter((p) => p.status === 'Boa' || p.status === 'Ruim'))
   const { pedido, pecas, ruins, blob, formato } = await montarLaudo(pedidoId, user.nome, false)
   const laudo_path = await db.upload(`laudos/${pedido.numero}.pdf`, blob, 'application/pdf')
-  const atualizado = await db.update('pedidos', pedidoId, { status: 'Análise concluída', concluido_em: pedido.concluido_em, analista_nome: user.nome, laudo_path, laudo_formato: formato })
+  const interno = pedido.origem === VIA_TRIAGEM // triagem em lotes: sem tratativa do Suporte, vai direto para a destinação
+  const atualizado = await db.update('pedidos', pedidoId, { status: interno ? 'Aguardando destinação' : 'Análise concluída', concluido_em: pedido.concluido_em, analista_nome: user.nome, laudo_path, laudo_formato: formato,
+    ...(interno ? { tratativa_em: agora(), tratativa_por_nome: user.nome, tratativa_obs: 'Triagem em lotes: sem tratativa do Suporte.' } : {}) })
   await auditar(user, `Concluiu a análise de ${pedido.numero}`, 'pedido', pedidoId, { boas: pecas.filter((p) => p.status === 'Boa').length, ruins: ruins.length })
+  if (interno) return { pedido: atualizado, blob }
   avisarSuporte(`Análise concluída: ${pedido.numero}`,
     `A análise do pedido ${pedido.numero} (${pedido.cliente}) foi concluída por ${user.nome}.\n` +
     `Peças boas: ${pecas.filter((p) => p.status === 'Boa').length} · Peças ruins: ${ruins.length}.\nO laudo está no Painel do Suporte. Registre a tratativa com o cliente para o Laboratório dar o destino das peças.`)
@@ -1202,6 +1211,23 @@ export async function biparTriagem(user, { loteId, cliente, observacao }, seriai
   }
   res.lote = lote
   return res
+}
+
+// Operação inicia a tratativa do lote fechado: vira pedido (origem "Triagem em lotes") e vai
+// para a Análise e baixa. Sem Suporte: na validação final o pedido segue direto para a destinação.
+export async function iniciarTratativaLote(user, loteId) {
+  const [lote] = await db.list('lotes_sc', { id: loteId })
+  if (lote?.status !== 'Lote fechado') throw new Error('Este lote não está fechado aguardando a tratativa.')
+  const pecas = await db.list('pecas', { lote_sc_id: loteId })
+  const pedido = await criarPedido(user, {
+    tipo: 'DEV', cliente: 'Triagem interna', retornavel: false, origemLote: lote, origem: VIA_TRIAGEM, itens: [],
+    observacao: `Triagem em lotes: lote ${lote.numero}${lote.observacao ? ` (${lote.observacao})` : ''}.`,
+  })
+  if (pecas.length) await db.updateMany('pecas', pecas.map((p) => p.id), { pedido_id: pedido.id })
+  const atualizado = await recalcularPedido(pedido.id)
+  await db.update('lotes_sc', loteId, { status: 'Convertido em pedido', pedido_id: pedido.id, pedido_numero: pedido.numero, resolvido_em: agora(), resolvido_por_nome: user.nome })
+  await auditar(user, `Iniciou a tratativa do lote ${lote.numero}: pedido ${pedido.numero} (${pecas.length} peça(s))`, 'lote_sc', loteId)
+  return atualizado
 }
 
 export async function etiquetaLote(loteId) {

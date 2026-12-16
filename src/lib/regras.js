@@ -199,7 +199,7 @@ export const blobParaDataUrl = (blob) =>
 
 // ---- Dados do atendimento (abertura do pedido) ----
 export const FORMAS_ENVIO = ['Coleta', 'Correios', 'Transportadora', 'Motoboy', 'Motorista', 'Cliente entrega', 'Outro']
-export const STATUS_LOTE_SC = ['Recebendo', 'Aguardando Suporte', 'Convertido em pedido', 'Encerrado', 'Cancelado']
+export const STATUS_LOTE_SC = ['Recebendo', 'Lote fechado', 'Aguardando Suporte', 'Convertido em pedido', 'Encerrado', 'Cancelado']
 export const CAMPOS_ATENDIMENTO = {
   contato_nome: 'Contato (quem ligou)',
   contato_telefone: 'Telefone',
