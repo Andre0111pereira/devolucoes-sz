@@ -682,9 +682,20 @@ export async function salvarRascunhoAnalise(user, peca, rascunho, fotosNovas = [
     const blob = await reduzirImagem(f)
     fotos.push(await db.upload(`fotos/${peca.pedido_id}/${peca.serial}-${Date.now()}-${i++}.jpg`, blob, 'image/jpeg'))
   }
-  const r = { ...rascunho, fotos, salvo_em: agora(), salvo_por_nome: user.nome }
+  // quem salva a ficha depois do envio não tira a peça da análise técnica
+  const tecnico = rascunho.tecnico || peca.analise_rascunho?.tecnico
+  const r = { ...rascunho, ...(tecnico ? { tecnico } : {}), fotos, salvo_em: agora(), salvo_por_nome: user.nome }
   await db.update('pecas', peca.id, { analise_rascunho: r })
   await auditar(user, `Salvou a análise em andamento de ${peca.serial}`, 'peca', peca.id, { etapas: (r.testes || []).length, pendencia: r.pendencia || '' })
+  return r
+}
+
+// Triagem → análise técnica: a peça que não está ok vai para o técnico com o que já foi visto
+// (testes, defeito suspeito, fotos, anotação). Ela continua "Recebida" até o técnico concluir.
+export async function enviarParaTecnico(user, peca, rascunho = {}, fotosNovas = [], motivo = '') {
+  const base = rascunho && Object.keys(rascunho).length ? rascunho : (peca.analise_rascunho || {})
+  const r = await salvarRascunhoAnalise(user, peca, { ...base, tecnico: { enviado_em: agora(), enviado_por_nome: user.nome, motivo: String(motivo || '').trim() } }, fotosNovas)
+  await auditar(user, `Enviou ${peca.serial} para a análise técnica`, 'peca', peca.id, { motivo })
   return r
 }
 
@@ -713,6 +724,7 @@ export async function salvarDadosAnalise(user, peca, campos) {
 // Peça com defeito: diagnóstico, várias fotos, observação técnica e última comunicação.
 // O destino físico (estoque, cliente, descarte…) é dado depois, na destinação final.
 export async function registrarRuim(user, peca, { problema, defeitos = [], testes = [], causa, garantia_cobertura, garantia_motivo, fotosManter = [], fotosNovas = [], parecer, ultima_comunicacao }) {
+  if (user.perfil === 'laboratorio') throw new Error('A peça com defeito é registrada pelo técnico. Use "Enviar para análise técnica".')
   if (peca.pedido_id) await garantirInicioAnalise(user, peca.pedido_id)
   const fotos = [...fotosManter]
   let i = 0
@@ -810,6 +822,7 @@ export async function laudoInterno(pedidoId) {
 }
 
 export async function concluirAnalise(user, pedidoId) {
+  if (user.perfil === 'laboratorio') throw new Error('A validação final e o laudo são feitos pelo técnico.')
   // grava a data de conclusão antes de gerar, para o laudo sair com a data certa
   await db.update('pedidos', pedidoId, { concluido_em: agora() })
   await completarComunicacao((await db.list('pecas', { pedido_id: pedidoId })).filter((p) => p.status === 'Boa' || p.status === 'Ruim'))

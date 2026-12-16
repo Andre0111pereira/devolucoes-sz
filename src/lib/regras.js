@@ -309,3 +309,11 @@ export function pecaMaisRecente(pecas, serial) {
   const data = (p) => p.analisado_em || p.recebido_em || p.criado_em || ''
   return doId.sort((a, b) => String(data(b)).localeCompare(String(data(a))))[0] || null
 }
+
+// ---------- Laboratório em duas etapas ----------
+// Triagem (perfil Laboratório): recebe, posiciona, vê a parte sistêmica e fecha as peças boas.
+// Peça que não está ok vai para a análise técnica (perfil Técnico), que faz a análise final,
+// registra o defeito com fotos e faz a validação final do pedido (conclusão e laudo).
+export const naAnaliseTecnica = (p) => p?.status === 'Recebida' && !!p?.analise_rascunho?.tecnico
+export const ehTriagem = (user) => user?.perfil === 'laboratorio'
+export const podeValidar = (user) => ['tecnico', 'gestao'].includes(user?.perfil)

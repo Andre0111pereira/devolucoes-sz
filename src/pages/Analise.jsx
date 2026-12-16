@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { useApp } from '../contexto.jsx'
 import { AreaSoltar, Badge, Foto, Fotos, ListaAnexos, Modal, OrigemAtendimento, Reportado, abrirLaudo, mostrarLaudo, FotosPeca } from '../componentes.jsx'
-import { completarComunicacao, comunicacoes, concluirAnalise, concluirRecebimento, desfazerAnalise, iniciarAnalise, marcarBoas, marcarBoaComDados, registrarRuim, salvarDadosAnalise, salvarRascunhoAnalise } from '../lib/api.js'
-import { ETAPA, aguardandoIds, analiseFechada, diasParado, fmtData, fmtDataHora, fotosDe, parseIds, textoEsperada, totaisPorModelo, normalizarId } from '../lib/regras.js'
+import { completarComunicacao, comunicacoes, concluirAnalise, concluirRecebimento, desfazerAnalise, enviarParaTecnico, iniciarAnalise, marcarBoas, marcarBoaComDados, registrarRuim, salvarDadosAnalise, salvarRascunhoAnalise } from '../lib/api.js'
+import { ETAPA, ehTriagem, naAnaliseTecnica, podeValidar, aguardandoIds, analiseFechada, diasParado, fmtData, fmtDataHora, fotosDe, parseIds, textoEsperada, totaisPorModelo, normalizarId } from '../lib/regras.js'
 import { avisar, confirmar, guardar } from '../lib/dialogos.js'
 import QuadroLab from './QuadroLab.jsx'
 
@@ -38,6 +38,13 @@ const hora = (iso) => (iso ? new Date(iso).toLocaleTimeString('pt-BR', { hour: '
 function Andamento({ peca, total }) {
   const r = peca.analise_rascunho
   if (!r) return <span className="muted">—</span>
+  if (r.tecnico) return (
+    <span title={`Enviada em ${fmtDataHora(r.tecnico.enviado_em)}${r.tecnico.enviado_por_nome ? ' por ' + r.tecnico.enviado_por_nome : ''}`}>
+      <span className="badge b-navy">🔧 análise técnica</span>
+      {r.tecnico.motivo && <div style={{ fontSize: 12.5, marginTop: 2 }}>{r.tecnico.motivo}</div>}
+      <div className="muted" style={{ fontSize: 12 }}>enviada {fmtData(r.tecnico.enviado_em)} {hora(r.tecnico.enviado_em)}</div>
+    </span>
+  )
   return (
     <span title={`Salvo em ${fmtDataHora(r.salvo_em)}${r.salvo_por_nome ? ' por ' + r.salvo_por_nome : ''}`}>
       <span className="badge b-warn">⏸ em andamento · {(r.testes || []).length}/{total}</span>
@@ -51,7 +58,10 @@ function Andamento({ peca, total }) {
 function FormAnalise({ peca, onClose }) {
   const { user, dados, recarregar } = useApp()
   const diag = dados.cfg.diag
+  const triagem = ehTriagem(user)
   const emAberto = peca.status === 'Recebida'
+  const envio = emAberto ? peca.analise_rascunho?.tecnico : null
+  const soVer = triagem && !!envio // a triagem já enviou: agora quem conclui é o técnico
   const r = (emAberto && peca.analise_rascunho) || null
   const base = r || peca
   // Registros antigos (só texto) entram como "outro defeito".
@@ -100,7 +110,7 @@ function FormAnalise({ peca, onClose }) {
   // Fechar a ficha (✕, Esc ou clique fora) não perde o que foi feito: a peça fica "em andamento".
   const fechar = () => {
     if (salvando) return
-    if (emAberto && (mudou || novas.length)) return guardarDepois()
+    if (emAberto && !soVer && (mudou || novas.length)) return guardarDepois()
     onClose()
   }
 
@@ -108,7 +118,8 @@ function FormAnalise({ peca, onClose }) {
     <Modal titulo={`${emAberto ? 'Análise da peça' : 'Peça com defeito'} · ${peca.serial}`} onClose={fechar} largura={760}>
       <p className="muted" style={{ marginTop: -6 }}>Modelo {peca.modelo}{peca.garantia && <> · prazo de garantia: <Badge s={peca.garantia} /></>}</p>
       <div className="alerta info" style={{ marginBottom: 12 }}><div><b>Problema reportado pelo cliente:</b> {peca.problema_reportado || 'não informado'}</div></div>
-      {r && <div className="alerta warn" style={{ marginBottom: 12 }}><div>⏸ <b>Continuando a análise</b> salva em {fmtDataHora(r.salvo_em)}{r.salvo_por_nome ? ` por ${r.salvo_por_nome}` : ''}.</div></div>}
+      {envio && <div className="alerta info" style={{ marginBottom: 12, borderLeft: '4px solid var(--navy)' }}><div>🔧 <b>Enviada para a análise técnica</b> em {fmtDataHora(envio.enviado_em)}{envio.enviado_por_nome ? ` por ${envio.enviado_por_nome}` : ''}.{envio.motivo && <> Motivo: <b>{envio.motivo}</b></>}{triagem && <> Aguardando o técnico.</>}</div></div>}
+      {r && !envio && <div className="alerta warn" style={{ marginBottom: 12 }}><div>⏸ <b>Continuando a análise</b> salva em {fmtDataHora(r.salvo_em)}{r.salvo_por_nome ? ` por ${r.salvo_por_nome}` : ''}.</div></div>}
       <div className="grid">
         <div className="campo"><span>{emAberto ? '1. Etapas / testes realizados (marque conforme for fazendo)' : '2. Testes realizados'}</span>
           <div className="etapas">{diag.testes.map((t) => (
@@ -123,8 +134,8 @@ function FormAnalise({ peca, onClose }) {
             <input type="text" value={pendencia} onChange={(e) => mexeu(setPendencia)(e.target.value)} placeholder="Ex.: sem bateria, colocado para carregar às 10h · falta testar GPS" />
           </label>
         )}
-        {emAberto && <div className="separador-ficha">Se a peça tiver defeito</div>}
-        <div className="campo"><span>Defeito constatado (pode marcar mais de um · vai no laudo)</span>
+        {emAberto && <div className="separador-ficha">{triagem ? 'Se a peça não estiver ok (o técnico confirma)' : 'Se a peça tiver defeito'}</div>}
+        <div className="campo"><span>{triagem ? 'Defeito suspeito (pode marcar mais de um · o técnico confirma)' : 'Defeito constatado (pode marcar mais de um · vai no laudo)'}</span>
           <div className="chips">{diag.defeitos.map((d) => (
             <button key={d} type="button" className={'btn peq' + (defeitos.includes(d) ? ' perigo' : '')} onClick={() => alternar(defeitos, setDefeitos, d)}>{defeitos.includes(d) ? '✓ ' : ''}{d}</button>
           ))}</div>
@@ -171,16 +182,20 @@ function FormAnalise({ peca, onClose }) {
         <div className="muted" style={{ fontSize: 13 }}>O destino da peça (estoque, devolver ao cliente, descarte ou Suntech) é definido depois que o Suporte fechar a tratativa com o cliente. A garantia (coberta ou não) também é decidida pelo Suporte.</div>
         {erro && <div className="alerta bad">{erro}</div>}
         <div className="acoes-ficha">
-          {emAberto && <button className="btn laranja" disabled={salvando} onClick={guardarDepois} title="Guarda tudo o que foi feito; a peça fica em andamento e você pode passar para a próxima">⏸ Salvar e continuar depois</button>}
-          {emAberto && <button className="btn ok" disabled={salvando || todosDefeitos.length > 0} title={todosDefeitos.length ? 'Há defeito marcado: tire o defeito ou salve como peça com defeito' : ''}
+          {emAberto && !soVer && <button className="btn laranja" disabled={salvando} onClick={guardarDepois} title="Guarda tudo o que foi feito; a peça fica em andamento e você pode passar para a próxima">⏸ Salvar e continuar depois</button>}
+          {emAberto && triagem && !envio && <button className="btn primario" disabled={salvando}
+            title="A peça não está ok: vai para o técnico (Márcio/Cristian) fazer a análise final, com o que você já viu"
+            onClick={() => executar(() => enviarParaTecnico(user, peca, rascunho(), novas.map((n) => n.arquivo), [todosDefeitos.join(' · '), pendencia.trim()].filter(Boolean).join(' — ')))}>🔧 Enviar para análise técnica</button>}
+          {emAberto && !soVer && <button className="btn ok" disabled={salvando || todosDefeitos.length > 0} title={todosDefeitos.length ? 'Há defeito marcado: tire o defeito ou salve como peça com defeito' : ''}
             onClick={() => executar(() => marcarBoaComDados(user, peca, { testes, parecer, ultima_comunicacao: deCampo(ultimaCom), fotosManter: manter, fotosNovas: novas.map((n) => n.arquivo) }))}>✓ Concluir: sem anomalia</button>}
-          <button className="btn primario" disabled={!todosDefeitos.length || salvando} onClick={() => executar(async () => {
+          {!triagem && <button className="btn primario" disabled={!todosDefeitos.length || salvando} onClick={() => executar(async () => {
             const r2 = novas.length ? await salvarRascunhoAnalise(user, peca, rascunho(), novas.map((n) => n.arquivo)) : null
             await registrarRuim(user, peca, { problema: todosDefeitos.join(' · '), defeitos: todosDefeitos, testes, causa,
               fotosManter: r2 ? r2.fotos : manter, fotosNovas: [], parecer, ultima_comunicacao: deCampo(ultimaCom) })
-          })}>{salvando ? 'Salvando…' : emAberto ? 'Concluir: peça com defeito' : 'Salvar peça com defeito'}</button>
+          })}>{salvando ? 'Salvando…' : emAberto ? 'Concluir: peça com defeito' : 'Salvar peça com defeito'}</button>}
         </div>
         {emAberto && <div className="muted" style={{ fontSize: 12.5 }}>Se fechar a ficha sem concluir, o que foi feito fica salvo e a peça aparece como <b>em andamento</b> na lista.</div>}
+        {emAberto && triagem && <div className="muted" style={{ fontSize: 12.5 }}>Peça ok: <b>✓ Concluir: sem anomalia</b> (segue para a destinação). Peça com problema: <b>🔧 Enviar para análise técnica</b> — o técnico faz a análise final, as fotos do defeito e o laudo.</div>}
       </div>
     </Modal>
   )
@@ -188,7 +203,11 @@ function FormAnalise({ peca, onClose }) {
 
 export default function Analise() {
   const { user, dados, recarregar } = useApp()
+  const triagem = ehTriagem(user)
+  const validador = podeValidar(user)
+  const qtdTecnica = (pid) => dados.pecas.filter((x) => x.pedido_id === pid && naAnaliseTecnica(x)).length
   const emAnalise = dados.pedidos.filter((p) => ['Recebido parcial', 'Recebido', 'Em análise'].includes(p.status))
+    .map((p) => ({ p, t: qtdTecnica(p.id) })).sort((a, b) => (podeValidar(user) ? (b.t > 0) - (a.t > 0) : 0)).map((x) => x.p)
   const [selId, setSelId] = useState(() => guardar.get('sz_analise_pedido'))
   const sel = emAnalise.find((p) => p.id === selId) || emAnalise[0]
   const [marcadas, setMarcadas] = useState(new Set())
@@ -198,7 +217,9 @@ export default function Analise() {
   const concluidos = dados.pedidos.filter(analiseFechada).sort((a, b) => String(b.concluido_em).localeCompare(String(a.concluido_em))).slice(0, 6)
 
   const pecas = useMemo(() => (sel ? dados.pecas.filter((p) => p.pedido_id === sel.id).sort((a, b) => a.serial.localeCompare(b.serial)) : []), [dados, sel])
-  const aAnalisar = pecas.filter((p) => p.status === 'Recebida')
+  const recebidas = pecas.filter((p) => p.status === 'Recebida')
+  const naTecnica = recebidas.filter(naAnaliseTecnica)
+  const aAnalisar = recebidas.filter((p) => !naAnaliseTecnica(p)) // triagem
   const analisadas = pecas.filter((p) => p.status === 'Boa' || p.status === 'Ruim')
   const naoChegaram = pecas.filter((p) => p.status === 'Esperada')
 
@@ -208,6 +229,14 @@ export default function Analise() {
   const termo = normalizarId(busca.replace(/\D/g, ''))
   const casa = (p) => !termo || p.serial.includes(termo)
   const aAnalisarVis = aAnalisar.filter(casa)
+  const naTecnicaVis = naTecnica.filter(casa)
+  const [motivoLote, setMotivoLote] = useState('')
+  const enviarMarcadas = async () => {
+    setOcupado(true)
+    try { for (const p of aAnalisar.filter((x) => marcadas.has(x.id))) await enviarParaTecnico(user, p, null, [], motivoLote) }
+    catch (e) { avisar(e.message) }
+    setMarcadas(new Set()); setMotivoLote(''); setRetBip(null); recarregar(); setOcupado(false)
+  }
   const analisadasVis = analisadas.filter(casa)
   const achadas = termo ? pecas.filter(casa) : []
   const emOutroPedido = termo.length >= 7 && !achadas.length ? dados.pecas.find((p) => p.serial === termo && p.pedido_id !== sel?.id) : null
@@ -239,7 +268,7 @@ export default function Analise() {
     for (const id of ids) {
       const p = aAnalisar.find((x) => x.serial === id)
       if (p) { achadas.push(p.id); ultimo = id }
-      else if (analisadas.some((x) => x.serial === id)) jaAnalisadas.push(id)
+      else if (analisadas.some((x) => x.serial === id) || naTecnica.some((x) => x.serial === id)) jaAnalisadas.push(id)
       else fora.push(id)
     }
     if (achadas.length) setMarcadas((m) => new Set([...m, ...achadas]))
@@ -247,7 +276,8 @@ export default function Analise() {
   }
 
   const concluir = async () => {
-    if (aAnalisar.length) return avisar(`Ainda há ${aAnalisar.length} peça(s) recebida(s) sem análise.`)
+    if (naTecnica.length) return avisar(`Ainda há ${naTecnica.length} peça(s) na análise técnica sem conclusão.`)
+    if (aAnalisar.length) return avisar(`Ainda há ${aAnalisar.length} peça(s) recebida(s) sem análise (triagem).`)
     if (aguardandoIds(sel)) {
       if (!await confirmar(`O recebimento deste pedido (IDs identificados na chegada) ainda não foi concluído. Concluir o recebimento com ${sel.qtd_recebida} peça(s) e a análise?`)) return
       await concluirRecebimento(user, sel.id)
@@ -290,6 +320,7 @@ export default function Analise() {
             <div style={{ fontSize: 12.5, marginTop: 2 }}>{p.status === 'Em análise'
               ? <span style={{ color: 'var(--ok, #1a7f45)' }}>🔬 em análise{p.analise_iniciada_em ? ` desde ${fmtDataHora(p.analise_iniciada_em)}` : ''}</span>
               : <span className="muted">⏳ na fila · análise não iniciada</span>}</div>
+            {qtdTecnica(p.id) > 0 && <div style={{ fontSize: 12.5, marginTop: 2, color: 'var(--navy)', fontWeight: 700 }}>🔧 {qtdTecnica(p.id)} na análise técnica</div>}
           </div>
         ))}
         {concluidos.length > 0 && <>
@@ -313,7 +344,9 @@ export default function Analise() {
           <div className="card">
             <div className="linha-titulo">
               <h2><span className="mono">{sel.numero}</span> <small>· {sel.cliente} · aberto em {fmtData(sel.criado_em)} · recebido em {fmtData(sel.recebido_em)}</small></h2>
-              <div className="dir"><button className="btn ok" disabled={ocupado} onClick={concluir}>{ocupado ? 'Gerando laudo…' : '✓ Concluir análise e gerar laudo'}</button></div>
+              <div className="dir">{validador
+                ? <button className="btn ok" disabled={ocupado} onClick={concluir}>{ocupado ? 'Gerando laudo…' : '✓ Validação final: concluir e gerar laudo'}</button>
+                : <span className="muted" style={{ fontSize: 13 }} title="Depois da triagem, o técnico faz a análise final e a validação do pedido">Validação final e laudo: <b>técnico</b></span>}</div>
             </div>
             {naoIniciada ? (
               <div className="alerta warn" style={{ marginBottom: 10 }}>
@@ -327,7 +360,8 @@ export default function Analise() {
             <ListaAnexos pedido={sel} />
             {sel.atendimento_id && <div style={{ marginBottom: 10 }}><OrigemAtendimento pedido={sel} /></div>}
             <div className="chips">
-              <span className="chip">A analisar<b>{aAnalisar.length}</b></span>
+              <span className="chip">Triagem<b>{aAnalisar.length}</b></span>
+              <span className="chip" style={naTecnica.length ? { background: 'var(--info-bg)' } : undefined}>🔧 Análise técnica<b>{naTecnica.length}</b></span>
               {aAnalisar.some((p) => p.analise_rascunho) && <span className="chip" style={{ background: 'var(--warn-bg)' }}>⏸ Em andamento<b>{aAnalisar.filter((p) => p.analise_rascunho).length}</b></span>}
               <span className="chip">Boas<b>{pecas.filter((p) => p.status === 'Boa').length}</b></span>
               <span className="chip">Ruins<b>{pecas.filter((p) => p.status === 'Ruim').length}</b></span>
@@ -360,15 +394,16 @@ export default function Analise() {
                       <div key={p.id} className="achado-linha">
                         <b className="mono" style={{ fontSize: 17 }}>{realce(p.serial)}</b>
                         <span>{p.modelo}</span>
-                        {p.status === 'Recebida' ? (p.analise_rascunho ? <span className="badge b-warn">⏸ em andamento</span> : <span className="badge b-info">A analisar</span>) : p.status === 'Esperada' ? <span className="badge b-neutro">Não chegou</span> : <Badge s={p.status} />}
+                        {p.status === 'Recebida' ? (naAnaliseTecnica(p) ? <span className="badge b-navy">🔧 análise técnica</span> : p.analise_rascunho ? <span className="badge b-warn">⏸ em andamento</span> : <span className="badge b-info">A analisar</span>) : p.status === 'Esperada' ? <span className="badge b-neutro">Não chegou</span> : <Badge s={p.status} />}
                         <span className="acoes-achado">
-                          {p.status === 'Recebida' && <>
+                          {p.status === 'Recebida' && (!naAnaliseTecnica(p) || validador) && <>
                             <button className="btn ok peq" disabled={ocupado} onClick={() => umaBoa(p)}>✓ Sem anomalia</button>
                             <button className={'btn peq' + (p.analise_rascunho ? ' laranja' : '')} onClick={() => setRuim(p)}>{p.analise_rascunho ? '▶ Continuar análise' : 'Analisar…'}</button>
                           </>}
-                          {p.status === 'Ruim' && <button className="btn peq" onClick={() => setRuim(p)}>Editar / fotos</button>}
+                          {p.status === 'Recebida' && naAnaliseTecnica(p) && !validador && <button className="btn peq" onClick={() => setRuim(p)}>Ver envio</button>}
+                          {p.status === 'Ruim' && validador && <button className="btn peq" onClick={() => setRuim(p)}>Editar / fotos</button>}
                           {p.status === 'Boa' && <button className="btn peq" onClick={() => setFotosDaPeca(p)}>📷 Fotos</button>}
-                          {(p.status === 'Boa' || p.status === 'Ruim') && <button className="btn peq" onClick={async () => { await desfazerAnalise(user, p); recarregar() }}>Desfazer</button>}
+                          {(p.status === 'Boa' || (p.status === 'Ruim' && validador)) && <button className="btn peq" onClick={async () => { await desfazerAnalise(user, p); recarregar() }}>Desfazer</button>}
                           {p.status === 'Esperada' && <span className="muted" style={{ fontSize: 13 }}>não foi bipada no recebimento</span>}
                         </span>
                       </div>
@@ -379,9 +414,37 @@ export default function Analise() {
             )}
           </div>
 
+          {(naTecnica.length > 0 || validador) && (
+          <div className="card" style={{ borderLeft: '4px solid var(--navy)' }}>
+            <h2 style={{ marginBottom: 6 }}>🔧 Análise técnica <small>· {termo ? `${naTecnicaVis.length} de ${naTecnica.length}` : naTecnica.length}</small></h2>
+            <p className="muted" style={{ marginTop: 0, fontSize: 13 }}>{validador
+              ? 'Peças que a triagem enviou porque não estavam ok. Faça a análise final: confirme o defeito, coloque as fotos e a descrição técnica (vai no laudo) — ou conclua sem anomalia.'
+              : 'Peças que você enviou ao técnico. Ele faz a análise final, as fotos do defeito e o laudo.'}</p>
+            {!naTecnica.length ? <div className="vazio">Nenhuma peça na análise técnica.</div> : (
+              <div className="tabela-rolagem">
+                <table>
+                  <thead><tr><th>ID</th><th>Modelo</th><th>Problema reportado</th><th>Enviada pela triagem</th><th>Testes feitos</th><th>Fotos</th><th></th></tr></thead>
+                  <tbody>{termo && !naTecnicaVis.length && <tr><td colSpan={7} className="vazio">Nenhuma peça na análise técnica com <b className="mono">{termo}</b> no ID.</td></tr>}
+                  {naTecnicaVis.map((p) => (
+                    <tr key={p.id}>
+                      <td className="mono"><b>{realce(p.serial)}</b></td><td>{p.modelo}</td><td><Reportado peca={p} pedido={sel} /></td>
+                      <td><Andamento peca={p} total={dados.cfg.diag.testes.length} /></td>
+                      <td>{(p.analise_rascunho.testes || []).length}/{dados.cfg.diag.testes.length}</td>
+                      <td>{(p.analise_rascunho.fotos || []).length || '—'}</td>
+                      <td className="num">{validador
+                        ? <button className="btn peq primario" onClick={() => setRuim(p)}>🔧 Analisar</button>
+                        : <button className="btn peq" onClick={() => setRuim(p)}>Ver</button>}</td>
+                    </tr>
+                  ))}</tbody>
+                </table>
+              </div>
+            )}
+          </div>
+          )}
+
           <div className="card">
             <div className="linha-titulo">
-              <h2>Peças a analisar <small>· {termo ? `${aAnalisarVis.length} de ${aAnalisar.length} (filtrando por ${termo})` : aAnalisar.length}</small></h2>
+              <h2>{triagem ? 'Triagem: peças a verificar' : 'Triagem: peças ainda não verificadas'} <small>· {termo ? `${aAnalisarVis.length} de ${aAnalisar.length} (filtrando por ${termo})` : aAnalisar.length}</small></h2>
               <div className="dir">
                 <button className="btn" onClick={() => setMarcadas(new Set(marcadasValidas.length === aAnalisar.length ? [] : aAnalisar.map((p) => p.id)))}>
                   {marcadasValidas.length === aAnalisar.length && aAnalisar.length ? 'Desmarcar todas' : 'Selecionar todas'}
@@ -389,12 +452,18 @@ export default function Analise() {
                 <button className="btn ok" disabled={!marcadasValidas.length || ocupado} onClick={async () => {
                   setOcupado(true); await marcarBoas(user, sel.id, marcadasValidas); setMarcadas(new Set()); setRetBip(null); recarregar(); setOcupado(false)
                 }}>✓ Sem anomalia ({marcadasValidas.length})</button>
+                {triagem && <button className="btn primario" disabled={!marcadasValidas.length || ocupado} onClick={enviarMarcadas}
+                  title="As peças marcadas não estão ok: vão para o técnico fazer a análise final">🔧 Enviar para técnico ({marcadasValidas.length})</button>}
               </div>
             </div>
             {aAnalisar.length > 0 && (
               <form onSubmit={biparBoas} style={{ marginBottom: 10 }}>
                 <input type="text" className="bip-input" value={leitura} onChange={(e) => setLeitura(e.target.value)}
-                  placeholder="Bipe (ou cole) as peças SEM ANOMALIA: elas ficam marcadas. Depois clique em ✓ Sem anomalia." />
+                  placeholder={triagem ? 'Bipe (ou cole) as peças: elas ficam marcadas. Depois clique em ✓ Sem anomalia ou em 🔧 Enviar para técnico.' : 'Bipe (ou cole) as peças SEM ANOMALIA: elas ficam marcadas. Depois clique em ✓ Sem anomalia.'} />
+                {triagem && marcadasValidas.length > 0 && (
+                  <input type="text" value={motivoLote} onChange={(e) => setMotivoLote(e.target.value)} style={{ marginTop: 6 }}
+                    placeholder="Motivo para o técnico (opcional, vale para as marcadas que forem enviadas) · ex.: não comunica, não liga" />
+                )}
                 {retBip && (
                   <div className={'alerta ' + (retBip.fora.length || retBip.jaAnalisadas.length ? 'warn' : 'ok')} style={{ marginTop: 6, display: 'block' }}>
                     {retBip.ok > 0 && <>{retBip.ok} marcada(s){retBip.ok === 1 && <> (<span className="mono">{retBip.ultimo}</span>)</>}. </>}
@@ -405,7 +474,7 @@ export default function Analise() {
                 )}
               </form>
             )}
-            {!aAnalisar.length ? <div className="vazio">Todas as peças recebidas já foram analisadas.</div> : (
+            {!aAnalisar.length ? <div className="vazio">{naTecnica.length ? 'Triagem concluída: as demais peças estão na análise técnica.' : 'Todas as peças recebidas já foram analisadas.'}</div> : (
               <div className="tabela-rolagem">
                 <table>
                   <thead><tr><th style={{ width: 36 }}></th><th>ID</th><th>Modelo</th><th>Problema reportado</th><th>Garantia</th><th>Andamento</th><th>Última comunicação</th><th></th></tr></thead>
@@ -438,9 +507,9 @@ export default function Analise() {
                       <td><CampoPeca peca={p} campo="parecer" tipo="text" /></td>
                       <td><Fotos peca={p} /></td>
                       <td className="num" style={{ whiteSpace: 'nowrap' }}>
-                        {p.status === 'Ruim' && <button className="btn peq" onClick={() => setRuim(p)}>Editar / fotos</button>}
+                        {p.status === 'Ruim' && validador && <button className="btn peq" onClick={() => setRuim(p)}>Editar / fotos</button>}
                         {p.status === 'Boa' && <button className="btn peq" onClick={() => setFotosDaPeca(p)}>📷 Fotos</button>}{' '}
-                        <button className="btn peq" onClick={async () => { await desfazerAnalise(user, p); recarregar() }}>Desfazer</button>
+                        {(p.status === 'Boa' || validador) && <button className="btn peq" onClick={async () => { await desfazerAnalise(user, p); recarregar() }}>Desfazer</button>}
                       </td>
                     </tr>
                   ))}</tbody>
