@@ -155,8 +155,8 @@ export function Fotos({ peca }) {
 export function abrirLaudo(path, nome, pedidoId) {
   window.dispatchEvent(new CustomEvent('sz-laudo', { detail: { path, nome, pedidoId } }))
 }
-export function mostrarLaudo(blob, nome, pedidoId) {
-  window.dispatchEvent(new CustomEvent('sz-laudo', { detail: { blob, nome, pedidoId } }))
+export function mostrarLaudo(blob, nome, pedidoId, titulo) {
+  window.dispatchEvent(new CustomEvent('sz-laudo', { detail: { blob, nome, pedidoId, titulo } }))
 }
 
 // Abre no visualizador os laudos individuais juntos (cada equipamento numa folha), prontos para imprimir.
@@ -227,9 +227,9 @@ export function VisualizadorLaudo() {
   }, [pedido, versao])
 
   if (!pedido) return null
-  const arquivo = `Laudo ${pedido.nome || ''}${versao === 'interna' ? ' - interno' : ''}.pdf`
+  const arquivo = pedido.titulo ? `${pedido.titulo}.pdf` : `Laudo ${pedido.nome || ''}${versao === 'interna' ? ' - interno' : ''}.pdf`
   return (
-    <Modal titulo={`Laudo ${pedido.nome || ''}`} onClose={() => setPedido(null)} largura={1000}>
+    <Modal titulo={pedido.titulo || `Laudo ${pedido.nome || ''}`} onClose={() => setPedido(null)} largura={1000}>
       {pedido.pedidoId && (
         <div className="linha-titulo">
           <div className="seg">

@@ -1165,3 +1165,48 @@ export async function registrarSeparacao(user, pedidoId, resumo) {
   const [pedido] = await db.list('pedidos', { id: pedidoId })
   await auditar(user, `Fechou a separação do pedido ${pedido?.numero || ''}: ${resumo.logistica} para a Logística, ${resumo.manutencao} para a Manutenção${resumo.outros ? `, ${resumo.outros} outro(s) destino(s)` : ''}`, 'pedido', pedidoId, resumo)
 }
+
+// ================= Triagem em lotes de 30 =================
+// Caixas com muitas peças (ex.: iscas): qualquer pessoa da operação bipa; a cada 30 peças o lote
+// fecha sozinho, ganha número (TRI-AAAA-NNNN) e etiqueta, e vai para o Suporte iniciar a tratativa
+// (gerar o pedido). Daí segue o fluxo normal: análise no laboratório e destinação.
+export const TAM_LOTE_TRIAGEM = 30
+export const VIA_TRIAGEM = 'Triagem em lotes'
+
+export async function abrirLoteTriagem(user, { cliente, observacao } = {}) {
+  const num = await db.proximoNumero('TRI')
+  const [lote] = await db.insert('lotes_sc', {
+    numero: num.numero, ano: num.ano, seq: num.seq, cliente: cliente?.trim() || null, observacao: observacao?.trim() || null,
+    recebimento_via: VIA_TRIAGEM, data_chegada: new Date().toLocaleDateString('sv-SE'), status: 'Recebendo', criado_por_nome: user.nome, criado_em: agora(),
+  })
+  await auditar(user, `Abriu o lote de triagem ${lote.numero}`, 'lote_sc', lote.id)
+  return lote
+}
+
+// Bipa (ou cola) IDs: enche o lote aberto e, ao completar 30, fecha e continua num lote novo.
+export async function biparTriagem(user, { loteId, cliente, observacao }, seriaisBrutos) {
+  const seriais = [...new Set(seriaisBrutos)]
+  const res = { incluidas: [], jaNoLote: [], dePedidos: [], fechados: [], lote: null }
+  let lote = loteId ? (await db.list('lotes_sc', { id: loteId }))[0] : null
+  if (lote && lote.status !== 'Recebendo') lote = null
+  let fila = [...seriais]
+  while (fila.length) {
+    if (!lote) lote = await abrirLoteTriagem(user, { cliente, observacao })
+    const qtd = (await db.list('pecas', { lote_sc_id: lote.id })).length
+    const cabe = TAM_LOTE_TRIAGEM - qtd
+    if (cabe <= 0) { res.fechados.push(await concluirLoteSc(user, lote.id)); lote = null; continue }
+    const parte = fila.splice(0, cabe)
+    const r = await incluirListaNoLoteSc(user, lote.id, parte)
+    res.incluidas.push(...r.incluidas); res.jaNoLote.push(...r.jaNoLote); res.dePedidos.push(...r.dePedidos)
+    if (qtd + r.incluidas.length >= TAM_LOTE_TRIAGEM) { res.fechados.push(await concluirLoteSc(user, lote.id)); lote = null }
+  }
+  res.lote = lote
+  return res
+}
+
+export async function etiquetaLote(loteId) {
+  const [lote] = await db.list('lotes_sc', { id: loteId })
+  const pecas = await db.list('pecas', { lote_sc_id: loteId })
+  const { gerarEtiquetaLote } = await import('./etiqueta.js')
+  return gerarEtiquetaLote({ lote, pecas })
+}

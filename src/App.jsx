@@ -13,6 +13,7 @@ import Analise from './pages/Analise.jsx'
 import Suntech from './pages/Suntech.jsx'
 import PedidosLab from './pages/PedidosLab.jsx'
 import Separacao from './pages/Separacao.jsx'
+import TriagemLotes from './pages/TriagemLotes.jsx'
 import Destinacao from './pages/Destinacao.jsx'
 import Indicadores from './pages/Indicadores.jsx'
 import Configuracoes from './pages/Configuracoes.jsx'
@@ -56,6 +57,7 @@ const ABAS = [
   { id: 'suporte', icone: '📋', grupo: 'Atendimento', dica: 'acompanhe os pedidos, o que está com o laboratório e o que precisa da sua decisão', nome: 'Painel do Suporte', perfis: ['suporte', 'gestao'], C: PainelSuporte },
   { id: 'pendentes-destino', icone: '🧭', grupo: 'Atendimento', dica: 'tudo que espera o Suporte definir o destino: sem pedido, sem conhecimento e tratativas', nome: 'Pendentes de destinação', perfis: ['suporte', 'gestao'], C: PendentesDestino },
   { id: 'bipagem', icone: '📦', grupo: 'Recebimento', dica: 'bipe os IDs que chegaram', nome: 'Bipagem e recebimento', perfis: ['laboratorio', 'gestao', 'recebimento'], C: Bipagem },
+  { id: 'triagem-lotes', icone: '🏷', grupo: 'Recebimento', dica: 'bipe as peças das caixas: a cada 30 o lote fecha com número e etiqueta e vai para o Suporte iniciar a tratativa', nome: 'Triagem em lotes', perfis: ['suporte', 'laboratorio', 'gestao', 'recebimento', 'tecnico'], C: TriagemLotes },
   { id: 'recebimento', icone: '🚚', grupo: 'Recebimento', dica: 'avise o laboratório que chegaram equipamentos', nome: 'Avisos de chegada', perfis: ['recebimento', 'gestao'], C: Recebimento },
   { id: 'pendencias', icone: '⏳', grupo: 'Retornos de assistência', dica: 'IDs trocados em assistência que o cliente ainda não devolveu', nome: 'Pendências de retorno', perfis: ['suporte', 'laboratorio', 'gestao'], C: Pendencias },
   { id: 'javoltaram', icone: '✅', grupo: 'Retornos de assistência', dica: 'IDs de assistência que já voltaram', nome: 'Retornos concluídos', perfis: ['suporte', 'laboratorio', 'gestao'], C: JaVoltaram },
