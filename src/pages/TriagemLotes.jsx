@@ -140,8 +140,8 @@ export default function TriagemLotes() {
               <div className="separacao-destino" style={{ color: cor }}>{cheia ? `CAIXA ${n} CHEIA!` : `→ CAIXA ${n}`}</div>
               <div style={{ fontSize: 18, marginTop: 2 }}><b>{ultimo.d.modelo}</b> · {ultimo.d.qtd}/{TAM_LOTE_TRIAGEM} · lote <span className="mono">{ultimo.d.lote}</span> · ID <b className="mono">{ultimo.d.serial}</b></div>
               {cheia && <div style={{ marginTop: 8, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                <span>Feche a caixa {n} e cole a etiqueta. A próxima {ultimo.d.modelo} já vai para uma caixa nova.</span>
-                <button type="button" className="btn laranja" onClick={() => abrirEtiqueta(ultimo.fechouAgora)}>🖨 Imprimir etiqueta {ultimo.fechouAgora.numero}</button>
+                <span>Feche a caixa {n} e cole as etiquetas (caixa + IDs). A próxima {ultimo.d.modelo} já vai para uma caixa nova.</span>
+                <button type="button" className="btn laranja" onClick={() => abrirEtiqueta(ultimo.fechouAgora)}>🖨 Imprimir etiquetas {ultimo.fechouAgora.numero}</button>
               </div>}
               {ultimo.incluidas.length > 1 && <div className="muted" style={{ fontSize: 13, marginTop: 6 }}>{ultimo.incluidas.length} peças incluídas nesta leitura.</div>}
               {(ultimo.jaNoLote.length > 0 || ultimo.dePedidos.length > 0) && <div style={{ fontSize: 13.5, marginTop: 6, color: 'var(--bad)' }}>
@@ -173,7 +173,7 @@ export default function TriagemLotes() {
         <div className="linha-titulo" style={{ flexWrap: 'wrap', gap: 8 }}>
           <h3 style={{ margin: 0 }}>Caixas abertas <small className="muted">· uma por modelo</small></h3>
           <label style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
-            <span style={{ whiteSpace: 'nowrap' }}>Origem (opcional)</span>
+            <span style={{ whiteSpace: 'nowrap' }}>Local de onde saem (opcional)</span>
             <input type="text" value={info.observacao || ''} onChange={(e) => setInfo({ ...info, observacao: e.target.value })} placeholder="Ex.: caixa grande A" style={{ minWidth: 180 }} />
           </label>
         </div>
@@ -215,7 +215,7 @@ export default function TriagemLotes() {
         {!lotes.length ? <div className="vazio">Nenhum lote ainda.</div> : (
           <div className="tabela-rolagem">
             <table>
-              <thead><tr><th>Lote</th><th>Situação</th><th>Modelo</th><th>Peças</th><th>Origem</th><th>Fechado em</th><th>Pedido (tratativa)</th><th></th></tr></thead>
+              <thead><tr><th>Lote</th><th>Situação</th><th>Modelo</th><th>Peças</th><th>Local</th><th>Fechado em</th><th>Pedido (tratativa)</th><th></th></tr></thead>
               <tbody>{lotes.map((l) => (
                 <tr key={l.id}>
                   <td className="mono"><b>{l.numero}</b></td>
