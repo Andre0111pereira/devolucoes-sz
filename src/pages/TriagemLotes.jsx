@@ -113,6 +113,15 @@ export default function TriagemLotes() {
     setOcupado(false)
   }
 
+  // "ID → já está no TRI-2026-0010 (Caixa 2)" para conferência
+  const ondeEsta = (serial) => {
+    const o = ultimo?.ondeJa?.[serial]
+    if (!o) return serial
+    const cx = caixas.find((c) => c.lote.id === o.loteId)
+    const fechado = !cx && lotes.find((l) => l.id === o.loteId)
+    return `${serial} → no lote ${o.lote}${cx ? ` (Caixa ${cx.n})` : fechado ? ' (caixa já fechada)' : ''}`
+  }
+
   const alternarFixo = (cx) => {
     setFixo(fixo?.loteId === cx.lote.id ? null : { loteId: cx.lote.id, modelo: cx.modelo !== '—' ? cx.modelo : null })
     campo.current?.focus()
@@ -190,7 +199,7 @@ export default function TriagemLotes() {
               </div>}
               {ultimo.incluidas.length > 1 && <div className="muted" style={{ fontSize: 13, marginTop: 6 }}>{ultimo.incluidas.length} peças incluídas nesta leitura.</div>}
               {(ultimo.jaNoLote.length > 0 || ultimo.dePedidos.length > 0) && <div style={{ fontSize: 13.5, marginTop: 6, color: 'var(--bad)' }}>
-                {ultimo.jaNoLote.length > 0 && <>Já bipada(s): <span className="mono">{ultimo.jaNoLote.join(', ')}</span>. </>}
+                {ultimo.jaNoLote.length > 0 && <>Já bipada(s): <span className="mono">{ultimo.jaNoLote.map(ondeEsta).join(', ')}</span>. </>}
                 {ultimo.dePedidos.length > 0 && <>Em pedido aberto: {ultimo.dePedidos.map((x) => `${x.serial} (${x.numero})`).join(', ')}.</>}
               </div>}
             </div>
@@ -200,7 +209,7 @@ export default function TriagemLotes() {
             <div className="separacao-destino" style={{ color: 'var(--bad)', fontSize: 30 }}>{ultimo.erro ? 'ERRO AO GRAVAR' : '✕ NÃO ENTROU'}</div>
             <div style={{ fontSize: 15, marginTop: 4 }}>
               {ultimo.erro && <>{ultimo.erro}. </>}
-              {ultimo.jaNoLote.length > 0 && <>Já bipada em outro lote: <b className="mono">{ultimo.jaNoLote.join(', ')}</b>. </>}
+              {ultimo.jaNoLote.length > 0 && <>Já bipada: <b className="mono">{ultimo.jaNoLote.map(ondeEsta).join(', ')}</b>. </>}
               {ultimo.dePedidos.length > 0 && <>Está em pedido aberto: {ultimo.dePedidos.map((x) => `${x.serial} (${x.numero})`).join(', ')}. Separe à parte.</>}
             </div>
           </div>

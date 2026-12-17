@@ -457,19 +457,24 @@ export async function incluirListaNoLoteSc(user, loteId, seriais, { modelo: mode
   const pedidosIds = [...new Set(existentes.map((p) => p.pedido_id).filter(Boolean))]
   const pedidos = pedidosIds.length ? await db.list('pedidos', { id: pedidosIds }) : []
   const abertos = new Map(pedidos.filter((p) => !analiseFechada(p)).map((p) => [p.id, p]))
-  const lotesAbertos = new Set((await lotesScAbertos(true)).map((l) => l.id))
+  // Onde a peça já está: lotes abertos e caixas da triagem já fechadas (aguardando tratativa).
+  const todosLotes = await db.list('lotes_sc')
+  const numLote = new Map(todosLotes.map((l) => [l.id, l.numero]))
+  const lotesAbertos = new Set(todosLotes.filter((l) => l.status === 'Recebendo' || l.status === 'Aguardando Suporte'
+    || (l.recebimento_via === VIA_TRIAGEM && l.status === 'Lote fechado')).map((l) => l.id))
   const cfg = await lerConfig()
   let dias = cfg.garantia_padrao_dias
   if (lote.cliente) { const [c] = await db.list('clientes', { nome: lote.cliente }); if (c?.garantia_dias) dias = c.garantia_dias }
   const saidas = seriais.length ? await db.list('saidas', { serial: seriais }) : []
 
-  const resultado = { incluidas: [], jaNoLote: [], dePedidos: [] }
+  const resultado = { incluidas: [], jaNoLote: [], dePedidos: [], ondeJa: {} }
   const ucs = await comunicacoes(seriais)
   const novas = []
   for (const serial of seriais) {
     const emPedido = existentes.find((p) => p.serial === serial && abertos.has(p.pedido_id))
     if (emPedido) { resultado.dePedidos.push({ serial, numero: abertos.get(emPedido.pedido_id).numero }); continue }
-    if (existentes.some((p) => p.serial === serial && !p.pedido_id && lotesAbertos.has(p.lote_sc_id))) { resultado.jaNoLote.push(serial); continue }
+    const jaEm = existentes.find((p) => p.serial === serial && !p.pedido_id && lotesAbertos.has(p.lote_sc_id))
+    if (jaEm) { resultado.jaNoLote.push(serial); resultado.ondeJa[serial] = { lote: numLote.get(jaEm.lote_sc_id) || '?', loteId: jaEm.lote_sc_id }; continue }
     const saida = saidas.find((s) => s.serial === serial)
     novas.push({ pedido_id: null, lote_sc_id: lote.id, serial, modelo: modeloFixo || modeloPorId(serial), status: 'Recebida', recebido_em: agora(),
       recebido_por_nome: user.nome, garantia: verificarGarantia(saida?.data_saida, new Date(), dias).status, ...comUc(ucs[serial]) })
@@ -1204,7 +1209,7 @@ export async function abrirLoteTriagem(user, { cliente, observacao } = {}) {
 // destinos: para cada ID incluído, em qual lote/modelo entrou e quantas a caixa ficou.
 export async function biparTriagem(user, { observacao, fixarLoteId, modeloFixo } = {}, seriaisBrutos) {
   const seriais = [...new Set(seriaisBrutos)]
-  const res = { incluidas: [], jaNoLote: [], dePedidos: [], fechados: [], destinos: [] }
+  const res = { incluidas: [], jaNoLote: [], dePedidos: [], fechados: [], destinos: [], ondeJa: {} }
   if (fixarLoteId) return biparNaCaixaFixa(user, { observacao, fixarLoteId, modeloFixo }, seriais, res)
   const abertos = await db.list('lotes_sc', { recebimento_via: VIA_TRIAGEM, status: 'Recebendo' })
   const pecasAbertas = abertos.length ? await db.list('pecas', { lote_sc_id: abertos.map((l) => l.id) }) : []
@@ -1224,7 +1229,7 @@ export async function biparTriagem(user, { observacao, fixarLoteId, modeloFixo }
       if (cabe <= 0) { res.fechados.push({ ...(await concluirLoteSc(user, cx.lote.id)), modelo }); caixas.splice(caixas.indexOf(cx), 1); continue }
       const r = await incluirListaNoLoteSc(user, cx.lote.id, fila.splice(0, cabe))
       for (const s of r.incluidas) { cx.qtd++; res.destinos.push({ serial: s, modelo, lote: cx.lote.numero, loteId: cx.lote.id, qtd: cx.qtd }) }
-      res.incluidas.push(...r.incluidas); res.jaNoLote.push(...r.jaNoLote); res.dePedidos.push(...r.dePedidos)
+      res.incluidas.push(...r.incluidas); res.jaNoLote.push(...r.jaNoLote); res.dePedidos.push(...r.dePedidos); Object.assign(res.ondeJa, r.ondeJa)
       if (cx.qtd >= TAM_LOTE_TRIAGEM) { res.fechados.push({ ...(await concluirLoteSc(user, cx.lote.id)), modelo }); caixas.splice(caixas.indexOf(cx), 1) }
     }
   }
@@ -1268,7 +1273,7 @@ async function biparNaCaixaFixa(user, { observacao, fixarLoteId, modeloFixo }, s
     if (qtd >= TAM_LOTE_TRIAGEM) await proxima()
     const r = await incluirListaNoLoteSc(user, lote.id, fila.splice(0, TAM_LOTE_TRIAGEM - qtd), { modelo })
     for (const s of r.incluidas) { qtd++; res.destinos.push({ serial: s, modelo: modelo || modeloPorId(s), lote: lote.numero, loteId: lote.id, qtd }) }
-    res.incluidas.push(...r.incluidas); res.jaNoLote.push(...r.jaNoLote); res.dePedidos.push(...r.dePedidos)
+    res.incluidas.push(...r.incluidas); res.jaNoLote.push(...r.jaNoLote); res.dePedidos.push(...r.dePedidos); Object.assign(res.ondeJa, r.ondeJa)
   }
   if (qtd >= TAM_LOTE_TRIAGEM && lote.status === 'Recebendo') { res.fechados.push({ ...(await concluirLoteSc(user, lote.id)), modelo }); lote = { ...lote, status: 'Lote fechado' } }
   res.lote = lote
