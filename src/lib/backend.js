@@ -127,7 +127,7 @@ function supabaseBackend() {
     },
     subscribe(cb) {
       const ch = sb.channel('mudancas')
-      for (const t of ['pedidos', 'pecas', 'sem_conhecimento', 'lotes_suntech', 'lotes_sc', 'chegadas', 'atendimentos', 'atendimento_interacoes'])
+      for (const t of ['pedidos', 'pecas', 'sem_conhecimento', 'lotes_suntech', 'lotes_sc', 'chegadas', 'atendimentos', 'atendimento_interacoes', 'caixas'])
         ch.on('postgres_changes', { event: '*', schema: 'public', table: t }, () => cb(t))
       ch.subscribe()
       return () => sb.removeChannel(ch)

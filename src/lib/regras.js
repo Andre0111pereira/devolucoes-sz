@@ -298,7 +298,7 @@ export function envioDaPeca(peca) {
   if (!peca) return 'desconhecida'
   const d = peca.destino_final || ''
   if (/reutiliza|estoque/i.test(d)) return 'logistica'
-  if (/manuten|suntech/i.test(d)) return 'manutencao'
+  if (/manuten|suntech|reparo/i.test(d)) return 'manutencao'
   if (/devolver/i.test(d)) return 'devolver'
   if (/descarte/i.test(d)) return 'descarte'
   if (peca.status === 'Boa') return 'logistica'

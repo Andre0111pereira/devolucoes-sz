@@ -10,7 +10,8 @@ import { avisar, confirmar, guardar } from '../lib/dialogos.js'
 export default function Destinacao() {
   const { user, dados, recarregar } = useApp()
   const lim = dados.cfg.dias_alerta_parado
-  const fila = dados.pedidos.filter((p) => p.status === 'Aguardando destinação')
+  // Triagem interna (TRI) não passa por aqui: vai para "Destinação da triagem" (caixas EST/REP/DESC).
+  const fila = dados.pedidos.filter((p) => p.status === 'Aguardando destinação' && p.origem !== 'Triagem em lotes')
     .sort((a, b) => String(a.tratativa_em).localeCompare(String(b.tratativa_em)))
   const [selId, setSelId] = useState(() => guardar.get('sz_destino_pedido'))
   const sel = fila.find((p) => p.id === selId) || fila[0]

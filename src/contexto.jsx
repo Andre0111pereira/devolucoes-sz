@@ -14,11 +14,12 @@ export function ProvedorDados({ user, children }) {
   const timer = useRef(null)
 
   const carregar = useCallback(async () => {
-    const [pedidos, pecas, semConhecimento, lotes, clientes, cfg, lotesSc, chegadas, atendimentos] = await Promise.all([
+    const [pedidos, pecas, semConhecimento, lotes, clientes, cfg, lotesSc, chegadas, atendimentos, caixas] = await Promise.all([
       backend.list('pedidos'), backend.list('pecas'), backend.list('sem_conhecimento'),
       backend.list('lotes_suntech'), backend.list('clientes'), lerConfig(), backend.list('lotes_sc'),
       backend.list('chegadas').catch(() => []), // avisos do recebimento (não trava o sistema se a tabela faltar)
       backend.list('atendimentos').catch(() => []), // tickets do Suporte
+      backend.list('caixas').catch(() => []), // caixas da destinação da triagem (EST/REP/DESC)
     ])
     pedidos.sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)))
     lotesSc.sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)))
@@ -28,7 +29,7 @@ export function ProvedorDados({ user, children }) {
     chegadas.sort((a, b) => String(a.criado_em).localeCompare(String(b.criado_em)))
     atendimentos.sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)))
     const chegadasRecebimento = chegadas.filter((c) => !String(c.pedido_numero || '').startsWith('TRI-') && !lotesTriagem.some((l) => l.id === c.lote_sc_id))
-    setDados({ pedidos, pecas, semConhecimento, lotes, clientes, cfg, lotesSc: lotesRecebimento, lotesTriagem, chegadas: chegadasRecebimento, atendimentos })
+    setDados({ pedidos, pecas, semConhecimento, lotes, clientes, cfg, lotesSc: lotesRecebimento, lotesTriagem, chegadas: chegadasRecebimento, atendimentos, caixas })
     setAtualizado(new Date())
   }, [])
 

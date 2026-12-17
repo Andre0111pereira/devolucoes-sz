@@ -1314,3 +1314,141 @@ export async function reimprimirEtiquetaTriagem(user, lote) {
   await auditar(user, `Pediu a reimpressão das etiquetas do lote de triagem ${lote.numero}`, 'lote_sc', lote.id)
   return r
 }
+
+// ======================= Destinação da triagem interna em caixas =======================
+// Depois da verificação (pedido TRI em "Aguardando destinação"), cada peça bipada vai para uma caixa
+// de 30, por tipo + modelo + chip: boa → EST (estoque/reutilização); com anomalia → REP (reparo no
+// laboratório). No reparo: salvou → EST; não salvou → DESC (descarte). Caixa cheia fecha e pede a
+// etiqueta na Zebra (o servidor de etiquetas vê caixas.etiqueta_pedida_em).
+export const TAM_CAIXA = 30
+export const TIPOS_CAIXA = {
+  EST: { nome: 'Estoque', detalhe: 'reutilização', destino: 'Estoque (reutilização)', deposito: 'ALMOX-MATRIZ', cor: 'ok' },
+  REP: { nome: 'Reparo', detalhe: 'laboratório tenta salvar', destino: 'Reparo no laboratório', deposito: 'AN-MATRIZ', cor: 'warn' },
+  DESC: { nome: 'Descarte', detalhe: 'não deu para salvar', destino: 'Descarte', deposito: null, cor: 'perigo' },
+}
+
+async function caixaAberta(user, tipo, modelo, chip, cache) {
+  const k = `${tipo}|${modelo || ''}|${chip || ''}`
+  if (cache[k]) return cache[k]
+  const abertas = await db.list('caixas', { tipo, status: 'Aberta' })
+  let cx = abertas.find((c) => (c.modelo || '') === (modelo || '') && (c.chip || '') === (chip || ''))
+  if (!cx) {
+    const num = await db.proximoNumero(tipo)
+    ;[cx] = await db.insert('caixas', { numero: num.numero, tipo, ano: num.ano, seq: num.seq, modelo: modelo || null, chip: chip || null,
+      status: 'Aberta', qtd: 0, criado_em: agora(), criado_por_nome: user.nome })
+    await auditar(user, `Abriu a caixa ${cx.numero} (${TIPOS_CAIXA[tipo].nome} · ${modelo || 'modelo n/i'}${chip ? ' · ' + chip : ''})`, 'caixa', cx.id)
+  }
+  cache[k] = cx
+  return cx
+}
+
+async function fecharCaixaInterno(user, cx) {
+  const atual = await db.update('caixas', cx.id, { status: 'Fechada', fechado_em: agora(), fechado_por_nome: user.nome, etiqueta_pedida_em: agora() })
+  await auditar(user, `Fechou a caixa ${cx.numero} com ${cx.qtd} peça(s)`, 'caixa', cx.id)
+  return atual
+}
+
+// Põe uma peça numa caixa (abre/fecha conforme precisar). Devolve o destino para a tela.
+async function porNaCaixa(user, peca, tipo, modelo, chip, cache, extra = {}) {
+  const cx = await caixaAberta(user, tipo, modelo, chip, cache)
+  const def = TIPOS_CAIXA[tipo]
+  await db.update('pecas', peca.id, { caixa_id: cx.id, destino_final: def.destino, destinacao: def.destino, deposito: def.deposito, destino_em: agora(), destino_por_nome: user.nome, ...extra })
+  cx.qtd = (cx.qtd || 0) + 1
+  let fechou = null
+  if (cx.qtd >= TAM_CAIXA) { await db.update('caixas', cx.id, { qtd: cx.qtd }); fechou = await fecharCaixaInterno(user, cx); delete cache[`${tipo}|${modelo || ''}|${chip || ''}`] }
+  else await db.update('caixas', cx.id, { qtd: cx.qtd })
+  return { serial: peca.serial, tipo, modelo, chip, caixa: cx.numero, caixaId: cx.id, qtd: cx.qtd, fechou: !!fechou }
+}
+
+// Chip da peça: o da caixa da triagem de onde ela veio.
+async function chipsDasPecas(pecas) {
+  const ids = [...new Set(pecas.map((p) => p.lote_sc_id).filter(Boolean))]
+  const lotes = ids.length ? await db.list('lotes_sc', { id: ids }) : []
+  return new Map(lotes.map((l) => [l.id, l.chip || null]))
+}
+
+// Finaliza os pedidos TRI que já têm todas as peças analisadas numa caixa.
+async function finalizarTriagensCompletas(user, pedidoIds) {
+  const finalizados = []
+  for (const pid of new Set(pedidoIds)) {
+    const [pedido] = await db.list('pedidos', { id: pid })
+    if (pedido?.status !== 'Aguardando destinação') continue
+    const ps = (await db.list('pecas', { pedido_id: pid })).filter((p) => p.status === 'Boa' || p.status === 'Ruim')
+    if (ps.length && ps.every((p) => p.caixa_id)) {
+      await db.update('pedidos', pid, { status: 'Finalizado', finalizado_em: agora(), finalizado_por_nome: user.nome })
+      await auditar(user, `Destinação em caixas concluída: ${pedido.numero} finalizado`, 'pedido', pid)
+      finalizados.push(pedido.numero)
+    }
+  }
+  return finalizados
+}
+
+const caixaDaPeca = async (p) => (p.caixa_id ? (await db.list('caixas', { id: p.caixa_id }))[0] : null)
+
+// Bipa as peças verificadas de pedidos TRI: boa → EST, com anomalia → REP.
+export async function separarTriagemEmCaixas(user, seriaisBrutos) {
+  const seriais = [...new Set(seriaisBrutos)]
+  const res = { destinos: [], erros: [], fechadas: [], finalizados: [] }
+  const encontradas = seriais.length ? await db.list('pecas', { serial: seriais }) : []
+  const pedIds = [...new Set(encontradas.map((p) => p.pedido_id).filter(Boolean))]
+  const pedidos = new Map((pedIds.length ? await db.list('pedidos', { id: pedIds }) : []).map((p) => [p.id, p]))
+  const chips = await chipsDasPecas(encontradas)
+  const cache = {}
+  const tocados = []
+  for (const serial of seriais) {
+    const doId = encontradas.filter((p) => p.serial === serial && pedidos.get(p.pedido_id)?.origem === VIA_TRIAGEM)
+    const peca = doId.find((p) => pedidos.get(p.pedido_id)?.status === 'Aguardando destinação') || doId.find((p) => p.caixa_id) || doId[0]
+    if (!peca) { res.erros.push({ serial, motivo: encontradas.some((p) => p.serial === serial) ? 'não é de uma triagem interna (use a Destinação final)' : 'ID não encontrado' }); continue }
+    const ped = pedidos.get(peca.pedido_id)
+    if (peca.caixa_id) { const cx = await caixaDaPeca(peca); res.erros.push({ serial, motivo: `já está na caixa ${cx?.numero || '?'}`, pedido: ped.numero }); continue }
+    if (peca.status !== 'Boa' && peca.status !== 'Ruim') { res.erros.push({ serial, motivo: `ainda não verificada (${ped.numero} na Análise e baixa)`, pedido: ped.numero }); continue }
+    if (ped.status !== 'Aguardando destinação') { res.erros.push({ serial, motivo: `${ped.numero} ainda não teve a validação final do técnico`, pedido: ped.numero }); continue }
+    const d = await porNaCaixa(user, peca, peca.status === 'Boa' ? 'EST' : 'REP', peca.modelo, chips.get(peca.lote_sc_id), cache)
+    res.destinos.push({ ...d, pedido: ped.numero })
+    if (d.fechou) res.fechadas.push(d.caixa)
+    tocados.push(peca.pedido_id)
+  }
+  res.finalizados = await finalizarTriagensCompletas(user, tocados)
+  if (res.destinos.length) await auditar(user, `Separou ${res.destinos.length} peça(s) da triagem em caixas`, 'caixa', null,
+    { est: res.destinos.filter((d) => d.tipo === 'EST').length, rep: res.destinos.filter((d) => d.tipo === 'REP').length })
+  return res
+}
+
+// Reparo no laboratório: peça de uma caixa REP → salvou: EST · não salvou: DESC.
+export async function registrarReparo(user, seriaisBrutos, salvou) {
+  const seriais = [...new Set(seriaisBrutos)]
+  const res = { destinos: [], erros: [], fechadas: [] }
+  const encontradas = seriais.length ? await db.list('pecas', { serial: seriais }) : []
+  const cxIds = [...new Set(encontradas.map((p) => p.caixa_id).filter(Boolean))]
+  const caixas = new Map((cxIds.length ? await db.list('caixas', { id: cxIds }) : []).map((c) => [c.id, c]))
+  const chips = await chipsDasPecas(encontradas)
+  const cache = {}
+  for (const serial of seriais) {
+    const doId = encontradas.filter((p) => p.serial === serial && p.caixa_id)
+    const peca = doId.find((p) => caixas.get(p.caixa_id)?.tipo === 'REP')
+    if (!peca) {
+      const outra = doId[0] && caixas.get(doId[0].caixa_id)
+      res.erros.push({ serial, motivo: outra ? `não está numa caixa de reparo (está na ${outra.numero})` : 'não está em nenhuma caixa de reparo' }); continue
+    }
+    const rep = caixas.get(peca.caixa_id)
+    const d = await porNaCaixa(user, peca, salvou ? 'EST' : 'DESC', peca.modelo, rep.chip ?? chips.get(peca.lote_sc_id), cache,
+      { caixa_reparo_id: rep.id, reparo_resultado: salvou ? 'Salvou' : 'Não salvou', reparo_em: agora(), reparo_por_nome: user.nome })
+    res.destinos.push({ ...d, deCaixa: rep.numero })
+    if (d.fechou) res.fechadas.push(d.caixa)
+  }
+  if (res.destinos.length) await auditar(user, `Reparo: ${res.destinos.length} peça(s) ${salvou ? 'salvas → estoque' : 'sem conserto → descarte'}`, 'caixa', null, { ids: res.destinos.map((d) => d.serial) })
+  return res
+}
+
+// Fecha a caixa com menos de 30 (sobra) e manda a etiqueta.
+export async function fecharCaixaAgora(user, caixa) {
+  if (caixa.status !== 'Aberta') throw new Error('Esta caixa já está fechada.')
+  const [atual] = await db.list('caixas', { id: caixa.id })
+  if (!atual?.qtd) throw new Error('A caixa está vazia.')
+  return fecharCaixaInterno(user, atual)
+}
+
+export async function reimprimirEtiquetaCaixa(user, caixa) {
+  await db.update('caixas', caixa.id, { etiqueta_pedida_em: agora() })
+  await auditar(user, `Pediu reimpressão da etiqueta da caixa ${caixa.numero}`, 'caixa', caixa.id)
+}

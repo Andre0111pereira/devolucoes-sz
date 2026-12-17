@@ -670,3 +670,38 @@ alter table public.lotes_sc add column if not exists chip text;
 
 -- Reimpressão da etiqueta de recebimento (Zebra): o sistema marca a data; o servidor de etiquetas põe na fila.
 alter table public.chegadas add column if not exists etiqueta_pedida_em timestamptz;
+
+-- =====================================================================
+-- Destinação da triagem interna em caixas (de 30, por modelo + chip), com etiqueta na Zebra:
+--   EST = estoque (reutilização) · REP = reparo no laboratório · DESC = descarte.
+-- Peça boa → EST; com anomalia → REP. No reparo: salvou → EST; não salvou → DESC.
+-- =====================================================================
+create table if not exists public.caixas (
+  id uuid primary key default gen_random_uuid(),
+  numero text not null unique,            -- EST-2026-0001 / REP-2026-0001 / DESC-2026-0001
+  tipo text not null check (tipo in ('EST','REP','DESC')),
+  ano int, seq int,
+  modelo text,
+  chip text,
+  status text not null default 'Aberta' check (status in ('Aberta','Fechada','Cancelada')),
+  qtd int not null default 0,
+  criado_em timestamptz not null default now(),
+  criado_por_nome text,
+  fechado_em timestamptz,
+  fechado_por_nome text,
+  etiqueta_pedida_em timestamptz
+);
+alter table public.caixas enable row level security;
+grant select, insert, update on public.caixas to authenticated;
+drop policy if exists "caixas leitura" on public.caixas;
+create policy "caixas leitura" on public.caixas for select to authenticated using (true);
+drop policy if exists "caixas escrita" on public.caixas;
+create policy "caixas escrita" on public.caixas for all to authenticated using (true) with check (true);
+do $$ begin
+  begin alter publication supabase_realtime add table public.caixas; exception when others then null; end;
+end $$;
+alter table public.pecas add column if not exists caixa_id uuid references public.caixas(id) on delete set null;
+alter table public.pecas add column if not exists caixa_reparo_id uuid references public.caixas(id) on delete set null;
+alter table public.pecas add column if not exists reparo_resultado text; -- Salvou | Não salvou
+alter table public.pecas add column if not exists reparo_em timestamptz;
+alter table public.pecas add column if not exists reparo_por_nome text;
