@@ -15,6 +15,7 @@ import PedidosLab from './pages/PedidosLab.jsx'
 import Separacao from './pages/Separacao.jsx'
 import TriagemLotes from './pages/TriagemLotes.jsx'
 import DestinoTriagem from './pages/DestinoTriagem.jsx'
+import ConsultaCaixa from './pages/ConsultaCaixa.jsx'
 import Destinacao from './pages/Destinacao.jsx'
 import Indicadores from './pages/Indicadores.jsx'
 import Configuracoes from './pages/Configuracoes.jsx'
@@ -64,6 +65,7 @@ const ABAS = [
   { id: 'javoltaram', icone: '✅', grupo: 'Retornos de assistência', dica: 'IDs de assistência que já voltaram', nome: 'Retornos concluídos', perfis: ['suporte', 'laboratorio', 'gestao'], C: JaVoltaram },
   { id: 'analise', icone: '🔬', grupo: 'Laboratório', dica: 'analise as peças recebidas e gere o laudo', nome: 'Análise e baixa', perfis: ['laboratorio', 'gestao', 'tecnico'], C: Analise },
   { id: 'destinacao', icone: '🏁', grupo: 'Laboratório', dica: 'dê o destino final às peças depois da decisão do Suporte', nome: 'Destinação final', perfis: ['laboratorio', 'gestao'], C: Destinacao },
+  { id: 'consulta-caixa', icone: '🔎', grupo: 'Laboratório', dica: 'bipe o QR code da etiqueta e veja as peças que ainda estão na caixa; bipe as peças para conferir', nome: 'Consultar caixa', perfis: ['laboratorio', 'tecnico', 'gestao'], C: ConsultaCaixa },
   { id: 'destino-triagem', icone: '📦', grupo: 'Laboratório', dica: 'triagem interna verificada: separe em caixas de 30 (estoque ou reparo) e registre o reparo do laboratório (salvou → estoque, não salvou → descarte)', nome: 'Destinação da triagem', perfis: ['laboratorio', 'tecnico', 'gestao'], C: DestinoTriagem },
   { id: 'separacao', icone: '🗂', grupo: 'Laboratório', dica: 'bipe as peças analisadas para saber o que vai para a Logística (reutilização) e o que vai para a Manutenção; gera o Excel', nome: 'Separação para envio', perfis: ['laboratorio', 'gestao', 'tecnico'], C: Separacao },
   { id: 'pedidos', icone: '📄', grupo: 'Laboratório', dica: 'consulte pedidos e laudos', nome: 'Pedidos e laudos', perfis: ['laboratorio', 'tecnico'], C: PedidosLab },
