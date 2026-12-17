@@ -1,7 +1,7 @@
 import { avisar, baixarArquivo } from './dialogos.js'
 // Regras de negócio puras (sem acesso a banco).
 
-export const MODELOS = ['ST8410G', 'ST4410G', 'ST410G', 'SZ ONE', 'GL33', 'Outras tecnologias']
+export const MODELOS = ['ST8410G', 'ST4410G', 'ST410G', 'ST419', 'SZ ONE', 'GL33', 'Outras tecnologias']
 
 // Ordem importa: prefixos mais longos primeiro.
 const PREFIXOS = [
@@ -9,6 +9,7 @@ const PREFIXOS = [
   ['244', 'ST8410G'],
   ['109', 'ST410G'],
   ['35643007', 'ST410G'], // ST410G que vem com o número completo (15 dígitos) de outra série: o ID fica o número inteiro
+  ['356428', 'ST419'], // ST419: ID é o número completo de 15 dígitos, sempre começa com 356428 (ex.: 356428078869305)
   ['54', 'SZ ONE'],
 ]
 
