@@ -4,7 +4,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { useApp } from '../contexto.jsx'
 import { BadgeLote } from './LotesSc.jsx'
-import { TAM_LOTE_TRIAGEM, VIA_TRIAGEM, biparTriagem, concluirLoteSc, excluirCaixaTriagem, iniciarTratativaLote, reimprimirEtiquetaTriagem, removerPecaBipada } from '../lib/api.js'
+import { TAM_LOTE_TRIAGEM, VIA_TRIAGEM, biparTriagem, CHIPS_TRIAGEM, concluirLoteSc, definirChipTriagem, excluirCaixaTriagem, iniciarTratativaLote, reimprimirEtiquetaTriagem, removerPecaBipada } from '../lib/api.js'
 import { fmtDataHora, parseIds } from '../lib/regras.js'
 import { avisar, confirmar } from '../lib/dialogos.js'
 
@@ -106,6 +106,22 @@ export default function TriagemLotes() {
     setOcupado(false)
   }
 
+  const mudarChip = async (lote, chip) => {
+    try {
+      await definirChipTriagem(user, lote, lote.chip === chip ? null : chip); recarregar()
+      if (lote.status === 'Lote fechado') avisar(`Lote ${lote.numero}: ${lote.chip === chip ? 'chip removido' : chip}. A etiqueta foi reimpressa na Zebra.`)
+    } catch (er) { avisar(er.message) }
+    campo.current?.focus()
+  }
+  const BotoesChip = ({ lote }) => (
+    <div style={{ display: 'flex', gap: 4, alignItems: 'center', flexWrap: 'wrap' }}>
+      {CHIPS_TRIAGEM.map((c) => (
+        <button key={c} type="button" className={'btn peq' + (lote.chip === c ? ' primario' : '')} onClick={() => mudarChip(lote, c)}
+          title={lote.chip === c ? 'Clique de novo para tirar' : 'Sai na etiqueta da caixa'}>{lote.chip === c ? '✓ ' : ''}{c}</button>
+      ))}
+    </div>
+  )
+
   const fecharAgora = async (cx) => {
     if (!(await confirmar(`Fechar a caixa ${cx.n} (${cx.modelo}) com ${cx.pecas.length} peça(s)? Lote ${cx.lote.numero}.`))) return
     setOcupado(true)
@@ -188,7 +204,8 @@ export default function TriagemLotes() {
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
                   <b style={{ fontSize: 22 }}>Caixa {cx.n}</b><span className="mono muted" style={{ fontSize: 12 }}>{cx.lote.numero}</span>
                 </div>
-                <div style={{ fontSize: 16, fontWeight: 700 }}>{cx.modelo}</div>
+                <div style={{ fontSize: 16, fontWeight: 700 }}>{cx.modelo}{cx.lote.chip ? <span className="badge b-navy" style={{ marginLeft: 6 }}>{cx.lote.chip}</span> : ''}</div>
+                <div style={{ margin: '4px 0' }}><BotoesChip lote={cx.lote} />{!cx.lote.chip && <div className="muted" style={{ fontSize: 11.5, marginTop: 2 }}>Marque o chip antes de fechar: sai na etiqueta.</div>}</div>
                 <div style={{ fontSize: 30, fontWeight: 800, color: 'var(--navy)', lineHeight: 1.1 }}>{cx.pecas.length}<span style={{ fontSize: 16 }}> / {TAM_LOTE_TRIAGEM}</span></div>
                 <div className="barra-sep" style={{ margin: '6px 0' }}><div style={{ width: `${Math.round((cx.pecas.length / TAM_LOTE_TRIAGEM) * 100)}%`, background: 'var(--navy)' }} /></div>
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -225,7 +242,7 @@ export default function TriagemLotes() {
                 <tr key={l.id}>
                   <td className="mono"><b>{l.numero}</b></td>
                   <td><BadgeLote s={l.status} /></td>
-                  <td>{modeloDoLote(l)}</td>
+                  <td>{modeloDoLote(l)}{l.status === 'Lote fechado' ? <div style={{ marginTop: 3 }}><BotoesChip lote={l} /></div> : l.chip ? <div className="muted" style={{ fontSize: 12 }}>{l.chip}</div> : null}</td>
                   <td>{l.qtd ?? pecasDe(l.id).length}</td>
                   <td>{l.observacao || '—'}</td>
                   <td className="muted">{l.concluido_em ? fmtDataHora(l.concluido_em) : '—'}</td>

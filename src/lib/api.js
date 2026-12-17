@@ -1254,6 +1254,15 @@ export async function excluirCaixaTriagem(user, lote) {
   return pecas.length
 }
 
+// Tipo de chip da caixa de triagem (sai na etiqueta). Se o lote já fechou, reimprime a etiqueta com o chip certo.
+export const CHIPS_TRIAGEM = ['Chip grande', 'Nano chip']
+export async function definirChipTriagem(user, lote, chip) {
+  const fechado = lote.status === 'Lote fechado'
+  const r = await db.update('lotes_sc', lote.id, { chip: chip || null, ...(fechado ? { etiqueta_pedida_em: agora() } : {}) })
+  await auditar(user, `Definiu ${chip || 'sem chip'} no lote de triagem ${lote.numero}${fechado ? ' (etiqueta reimpressa)' : ''}`, 'lote_sc', lote.id)
+  return r
+}
+
 // Pede (de novo) as etiquetas do lote na Zebra: o servidor de etiquetas vê a marcação e põe na fila.
 export async function reimprimirEtiquetaTriagem(user, lote) {
   const r = await db.update('lotes_sc', lote.id, { etiqueta_pedida_em: agora() })

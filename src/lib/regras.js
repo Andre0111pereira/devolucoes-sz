@@ -8,6 +8,7 @@ const PREFIXOS = [
   ['20100', 'ST4410G'],
   ['244', 'ST8410G'],
   ['109', 'ST410G'],
+  ['35643007', 'ST410G'], // ST410G que vem com o número completo (15 dígitos) de outra série: o ID fica o número inteiro
   ['54', 'SZ ONE'],
 ]
 
