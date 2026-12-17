@@ -22,9 +22,12 @@ export function ProvedorDados({ user, children }) {
     ])
     pedidos.sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)))
     lotesSc.sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)))
+    // Lotes da Triagem em lotes são internos da operação: ficam fora das telas de recebimento/Suporte/TV/indicadores.
+    const lotesTriagem = lotesSc.filter((l) => l.recebimento_via === 'Triagem em lotes')
+    const lotesRecebimento = lotesSc.filter((l) => l.recebimento_via !== 'Triagem em lotes')
     chegadas.sort((a, b) => String(a.criado_em).localeCompare(String(b.criado_em)))
     atendimentos.sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)))
-    setDados({ pedidos, pecas, semConhecimento, lotes, clientes, cfg, lotesSc, chegadas, atendimentos })
+    setDados({ pedidos, pecas, semConhecimento, lotes, clientes, cfg, lotesSc: lotesRecebimento, lotesTriagem, chegadas, atendimentos })
     setAtualizado(new Date())
   }, [])
 

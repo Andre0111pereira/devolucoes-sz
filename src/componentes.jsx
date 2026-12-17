@@ -563,7 +563,11 @@ export function DetalhePedido({ pedido, onClose }) {
         <span className="chip">{atual.retornavel ? 'Retornável' : 'Descartável'}</span>
         <span className="chip">Aberto em {fmtDataHora(atual.criado_em)} por {atual.criado_por_nome}</span>
         <span className="chip">Recebido: <b>{atual.qtd_recebida}/{textoEsperada(atual)}</b></span>
-        {atual.lote_sc_id && <span className="badge b-info">Origem: recebimento sem pedido {dados.lotesSc.find((l) => l.id === atual.lote_sc_id)?.numero || ''}{atual.processo_externo ? ` · processo ${atual.processo_externo}` : ''}</span>}
+        {atual.lote_sc_id && (() => {
+          const tri = (dados.lotesTriagem || []).find((l) => l.id === atual.lote_sc_id)
+          return tri ? <span className="badge b-info">Origem: triagem em lotes {tri.numero}</span>
+            : <span className="badge b-info">Origem: recebimento sem pedido {dados.lotesSc.find((l) => l.id === atual.lote_sc_id)?.numero || ''}{atual.processo_externo ? ` · processo ${atual.processo_externo}` : ''}</span>
+        })()}
         <OrigemAtendimento pedido={atual} />
         {atual.ids_na_chegada && <span className={'badge ' + (aguardandoIds(atual) ? 'b-warn' : 'b-neutro')}>{aguardandoIds(atual) ? 'IDs serão identificados na chegada' : 'IDs identificados na chegada'}</span>}
         {totaisPorModelo(pecas).map(([m, n]) => <span key={m} className="chip">{m}<b>{n}</b></span>)}

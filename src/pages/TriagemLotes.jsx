@@ -34,7 +34,7 @@ export default function TriagemLotes() {
   useEffect(() => { try { localStorage.setItem(CHAVE_CX, JSON.stringify(mapaCx)) } catch { /* sem armazenamento */ } }, [mapaCx])
   useEffect(() => { campo.current?.focus() }, [])
 
-  const lotes = dados.lotesSc.filter((l) => l.recebimento_via === VIA_TRIAGEM && l.status !== 'Cancelado').sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)))
+  const lotes = (dados.lotesTriagem || []).filter((l) => l.recebimento_via === VIA_TRIAGEM && l.status !== 'Cancelado').sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)))
   const pecasDe = (id) => dados.pecas.filter((p) => p.lote_sc_id === id)
   const modeloDoLote = (l) => pecasDe(l.id)[0]?.modelo || Object.keys(l.totais || {})[0] || '—'
   // Caixas abertas (uma por modelo), numeradas: o mesmo modelo continua na mesma caixa física.
