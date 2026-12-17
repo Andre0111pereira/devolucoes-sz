@@ -114,8 +114,8 @@ function FocoLote({ lote, pecas, onTrocar }) {
         {resumo && (
           <div className="alerta ok" style={{ marginTop: 8 }}><div>
             {resumo.incluidas.length} incluída(s).
-            {resumo.jaNoLote.length > 0 && ` ${resumo.jaNoLote.length} já estavam bipadas: ${resumo.jaNoLote.map((x) => resumo.ondeJa?.[x] ? `${x} (${resumo.ondeJa[x].lote})` : x).join(', ')}.`}
-            {resumo.dePedidos.length > 0 && <> {resumo.dePedidos.length} pertencem a pedidos abertos e não foram incluídas: {resumo.dePedidos.map((d) => `${d.serial} (${d.numero})`).join(', ')}. Bipe essas normalmente.</>}
+            {resumo.jaNoLote.length > 0 && ` ${resumo.jaNoLote.length} já estavam bipadas: ${resumo.jaNoLote.map((x) => resumo.ondeJa?.[x] ? `${x} (${resumo.ondeJa[x].lote} · ${resumo.ondeJa[x].cliente})` : x).join(', ')}.`}
+            {resumo.dePedidos.length > 0 && <> {resumo.dePedidos.length} pertencem a pedidos abertos e não foram incluídas: {resumo.dePedidos.map((d) => `${d.serial} (${d.numero}${d.cliente ? ' · ' + d.cliente : ''})`).join(', ')}. Bipe essas normalmente.</>}
           </div></div>
         )}
       </details>

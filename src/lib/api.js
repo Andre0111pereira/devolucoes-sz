@@ -459,7 +459,8 @@ export async function incluirListaNoLoteSc(user, loteId, seriais, { modelo: mode
   const abertos = new Map(pedidos.filter((p) => !analiseFechada(p)).map((p) => [p.id, p]))
   // Onde a peça já está: lotes abertos e caixas da triagem já fechadas (aguardando tratativa).
   const todosLotes = await db.list('lotes_sc')
-  const numLote = new Map(todosLotes.map((l) => [l.id, l.numero]))
+  const loteDe = new Map(todosLotes.map((l) => [l.id, l]))
+  const clienteDoLote = (l) => l?.cliente || (l?.recebimento_via === VIA_TRIAGEM ? 'Mapeamento interno' : 'cliente não identificado')
   const lotesAbertos = new Set(todosLotes.filter((l) => l.status === 'Recebendo' || l.status === 'Aguardando Suporte'
     || (l.recebimento_via === VIA_TRIAGEM && l.status === 'Lote fechado')).map((l) => l.id))
   const cfg = await lerConfig()
@@ -472,9 +473,9 @@ export async function incluirListaNoLoteSc(user, loteId, seriais, { modelo: mode
   const novas = []
   for (const serial of seriais) {
     const emPedido = existentes.find((p) => p.serial === serial && abertos.has(p.pedido_id))
-    if (emPedido) { resultado.dePedidos.push({ serial, numero: abertos.get(emPedido.pedido_id).numero }); continue }
+    if (emPedido) { const pd = abertos.get(emPedido.pedido_id); resultado.dePedidos.push({ serial, numero: pd.numero, cliente: pd.cliente || '' }); continue }
     const jaEm = existentes.find((p) => p.serial === serial && !p.pedido_id && lotesAbertos.has(p.lote_sc_id))
-    if (jaEm) { resultado.jaNoLote.push(serial); resultado.ondeJa[serial] = { lote: numLote.get(jaEm.lote_sc_id) || '?', loteId: jaEm.lote_sc_id }; continue }
+    if (jaEm) { resultado.jaNoLote.push(serial); const l = loteDe.get(jaEm.lote_sc_id); resultado.ondeJa[serial] = { lote: l?.numero || '?', loteId: jaEm.lote_sc_id, cliente: clienteDoLote(l) }; continue }
     const saida = saidas.find((s) => s.serial === serial)
     novas.push({ pedido_id: null, lote_sc_id: lote.id, serial, modelo: modeloFixo || modeloPorId(serial), status: 'Recebida', recebido_em: agora(),
       recebido_por_nome: user.nome, garantia: verificarGarantia(saida?.data_saida, new Date(), dias).status, ...comUc(ucs[serial]) })
