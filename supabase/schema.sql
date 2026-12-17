@@ -667,3 +667,6 @@ create policy "pedidos insert triagem" on public.pedidos for insert to authentic
 alter table public.lotes_sc add column if not exists etiqueta_pedida_em timestamptz;
 -- Triagem em lotes: tipo de chip da caixa (Chip grande / Nano chip), sai na etiqueta.
 alter table public.lotes_sc add column if not exists chip text;
+
+-- Reimpressão da etiqueta de recebimento (Zebra): o sistema marca a data; o servidor de etiquetas põe na fila.
+alter table public.chegadas add column if not exists etiqueta_pedida_em timestamptz;

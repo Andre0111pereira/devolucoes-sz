@@ -380,6 +380,12 @@ export async function marcarRetirada(user, chegada) {
   await auditar(user, `Retirou no recebimento: ${chegada.pedido_numero || 'sem pedido'} · ${chegada.cliente || 'cliente não identificado'}`, 'chegada', chegada.id)
 }
 
+// Pede de novo a etiqueta da Zebra deste recebimento: o servidor de etiquetas vê a data nova e põe na fila.
+export async function reimprimirEtiquetaChegada(user, chegada) {
+  await db.update('chegadas', chegada.id, { etiqueta_pedida_em: agora() })
+  await auditar(user, `Pediu reimpressão da etiqueta do recebimento ${chegada.pedido_numero || 'sem pedido'} · ${chegada.cliente || ''}`, 'chegada', chegada.id)
+}
+
 export async function cancelarChegada(user, chegada) {
   await db.update('chegadas', chegada.id, { status: 'Cancelado', retirado_em: agora(), retirado_por_nome: user.nome, retirado_ref: 'Aviso cancelado' })
   await auditar(user, `Cancelou o aviso de chegada: ${chegada.pedido_numero || 'sem pedido'} · ${chegada.cliente || ''}`, 'chegada', chegada.id)

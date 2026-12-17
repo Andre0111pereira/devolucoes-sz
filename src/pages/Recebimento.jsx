@@ -1,7 +1,7 @@
 import React, { useState } from 'react'
 import { useApp } from '../contexto.jsx'
 import { Modal } from '../componentes.jsx'
-import { avisarChegada, cancelarChegada } from '../lib/api.js'
+import { avisarChegada, cancelarChegada, reimprimirEtiquetaChegada } from '../lib/api.js'
 import { aguardandoIds, analiseFechada, fmtDataHora, textoEsperada, normalizarId } from '../lib/regras.js'
 import { avisar, confirmar } from '../lib/dialogos.js'
 
@@ -121,7 +121,8 @@ export default function Recebimento() {
                 {c.observacao && <div style={{ fontSize: 13 }}>{c.observacao}</div>}
                 <div className="muted" style={{ fontSize: 13 }}>{c.via === 'bipagem' ? 'Bipagem começou' : 'Avisado'} há {tempoDesde(c.criado_em)} ({fmtDataHora(c.criado_em)}) por {c.criado_por_nome}</div>
               </div>
-              <div className="acoes"><button className="btn peq" onClick={async () => {
+              <div className="acoes"><BotaoReimprimir c={c} />
+                <button className="btn peq" onClick={async () => {
                 if (await confirmar('Cancelar este aviso? Use só se foi avisado por engano.')) { await cancelarChegada(user, c); recarregar() }
               }}>Cancelar aviso</button></div>
             </div>
@@ -131,10 +132,10 @@ export default function Recebimento() {
           <h2 style={{ marginBottom: 10 }}>Retirados recentemente</h2>
           {!retiradas.length ? <div className="vazio">Nenhuma retirada ainda.</div> : (
             <table>
-              <thead><tr><th>Pedido</th><th>Cliente</th><th className="num">Qtd</th><th>Retirado</th></tr></thead>
+              <thead><tr><th>Pedido</th><th>Cliente</th><th className="num">Qtd</th><th>Retirado</th><th></th></tr></thead>
               <tbody>{retiradas.map((c) => (
                 <tr key={c.id}><td className="mono">{c.pedido_numero || '—'}</td><td>{c.cliente || '—'}</td><td className="num">{c.qtd || '?'}</td>
-                  <td title={c.retirado_ref}>{fmtDataHora(c.retirado_em)}</td></tr>
+                  <td title={c.retirado_ref}>{fmtDataHora(c.retirado_em)}</td><td><BotaoReimprimir c={c} curto /></td></tr>
               ))}</tbody>
             </table>
           )}
@@ -146,6 +147,19 @@ export default function Recebimento() {
 }
 
 // Quadro da Bipagem: o que o recebimento avisou que chegou e ainda não foi retirado.
+// Reimprime a etiqueta da Zebra deste recebimento (sai na mesma impressora em alguns segundos).
+function BotaoReimprimir({ c, curto }) {
+  const { user } = useApp()
+  const [estado, setEstado] = useState('')
+  const pedir = async () => {
+    setEstado('…')
+    try { await reimprimirEtiquetaChegada(user, c); setEstado('✓ enviada') } catch (er) { setEstado(''); avisar('Não foi possível pedir a reimpressão: ' + er.message) }
+    setTimeout(() => setEstado(''), 6000)
+  }
+  return <button className="btn peq" disabled={!!estado} onClick={pedir} title="Imprime de novo a etiqueta deste recebimento na Zebra">
+    {estado ? (estado === '…' ? '⏳' : estado) : (curto ? '🖨 Reimprimir' : '🖨 Reimprimir etiqueta')}</button>
+}
+
 export function ParaRetirar({ chegadas, onBipar, onRetirei }) {
   if (!chegadas.length) return null
   return (

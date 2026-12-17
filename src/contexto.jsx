@@ -27,7 +27,8 @@ export function ProvedorDados({ user, children }) {
     const lotesRecebimento = lotesSc.filter((l) => l.recebimento_via !== 'Triagem em lotes')
     chegadas.sort((a, b) => String(a.criado_em).localeCompare(String(b.criado_em)))
     atendimentos.sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)))
-    setDados({ pedidos, pecas, semConhecimento, lotes, clientes, cfg, lotesSc: lotesRecebimento, lotesTriagem, chegadas, atendimentos })
+    const chegadasRecebimento = chegadas.filter((c) => !String(c.pedido_numero || '').startsWith('TRI-') && !lotesTriagem.some((l) => l.id === c.lote_sc_id))
+    setDados({ pedidos, pecas, semConhecimento, lotes, clientes, cfg, lotesSc: lotesRecebimento, lotesTriagem, chegadas: chegadasRecebimento, atendimentos })
     setAtualizado(new Date())
   }, [])
 
