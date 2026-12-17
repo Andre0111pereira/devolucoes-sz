@@ -89,7 +89,7 @@ export default function AbrirPedido({ irPara }) {
   }
 
   const ano = new Date().getFullYear()
-  const proximo = dados.pedidos.filter((p) => p.tipo === tipo && p.ano === ano).reduce((m, p) => Math.max(m, p.seq), 0) + 1
+  const proximo = dados.pedidos.filter((p) => p.tipo === tipo && p.ano === ano && String(p.numero).startsWith(tipo + '-')).reduce((m, p) => Math.max(m, p.seq), 0) + 1
 
   return (
     <div className="grid g2" style={{ alignItems: 'start' }}>

@@ -57,7 +57,7 @@ function limparAtendimento(v = {}) {
 }
 
 export async function criarPedido(user, { tipo, cliente, retornavel, observacao, problemaReportado, atendimento, anexos = [], clienteSemNf,
-  idsNaChegada = false, qtdEstimada, clienteSemIds, origemLote, origem, atendimentoId, itens }) {
+  idsNaChegada = false, qtdEstimada, clienteSemIds, origemLote, origem, atendimentoId, itens, numeroFixo }) {
   if (!itens.length && !idsNaChegada && !origemLote) throw new Error('Informe ao menos um ID de peça, ou marque que os IDs serão identificados na chegada.')
   const dadosAtendimento = limparAtendimento(atendimento || {})
   const semModelo = itens.filter((i) => !i.modelo || i.modelo === NAO_IDENTIFICADO)
@@ -75,7 +75,8 @@ export async function criarPedido(user, { tipo, cliente, retornavel, observacao,
     await auditar(user, `${nomeCliente}: ${clienteSemIds ? 'marcado' : 'desmarcado'} "não informa os IDs"`, 'cliente', clientes[0].id)
   }
 
-  const num = await db.proximoNumero(tipo)
+  // numeroFixo: o pedido usa um número que já existe (ex.: caixa da triagem já etiquetada com TRI-AAAA-NNNN)
+  const num = numeroFixo || await db.proximoNumero(tipo)
   const [pedido] = await db.insert('pedidos', {
     numero: num.numero, tipo, ano: num.ano, seq: num.seq, cliente: nomeCliente, retornavel,
     ...dadosAtendimento,
@@ -1239,12 +1240,15 @@ export async function biparTriagem(user, { observacao, fixarLoteId, modeloFixo }
 
 // Operação inicia a tratativa do lote fechado: vira pedido (origem "Triagem em lotes") e vai
 // para a Análise e baixa. Sem Suporte: na validação final o pedido segue direto para a destinação.
+const SEQ_TRIAGEM = 900000
 export async function iniciarTratativaLote(user, loteId) {
   const [lote] = await db.list('lotes_sc', { id: loteId })
   if (lote?.status !== 'Lote fechado') throw new Error('Este lote não está fechado aguardando a tratativa.')
   const pecas = await db.list('pecas', { lote_sc_id: loteId })
   const pedido = await criarPedido(user, {
     tipo: 'DEV', cliente: 'Triagem interna', retornavel: false, origemLote: lote, origem: VIA_TRIAGEM, itens: [],
+    // Mantém o número da caixa (já etiquetada) até o fim. seq alto para não ocupar a numeração dos DEV.
+    numeroFixo: { numero: lote.numero, ano: lote.ano, seq: SEQ_TRIAGEM + Number(lote.seq) },
     observacao: `Triagem em lotes: lote ${lote.numero}${lote.observacao ? ` (${lote.observacao})` : ''}.`,
   })
   if (pecas.length) await db.updateMany('pecas', pecas.map((p) => p.id), { pedido_id: pedido.id })
