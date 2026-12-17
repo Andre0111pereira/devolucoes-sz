@@ -3,6 +3,9 @@
 // verde = é desta caixa; vermelho = não é (e diz onde ela está). A conferência fica só nesta tela.
 import React, { useMemo, useRef, useState } from 'react'
 import { useApp } from '../contexto.jsx'
+import { mostrarLaudo } from '../componentes.jsx'
+import { gerarPdfCaixa } from '../lib/pdfCaixa.js'
+import { avisar } from '../lib/dialogos.js'
 import { TIPOS_CAIXA } from '../lib/api.js'
 import { fmtDataHora, normalizarId } from '../lib/regras.js'
 
@@ -12,7 +15,8 @@ const tom = (f, dur) => { try { const c = new AudioContext(); const o = c.create
 const situacao = (p) => (p.status === 'Boa' ? 'Sem anomalia' : p.status === 'Ruim' ? 'Com anomalia' : p.status === 'Recebida' ? 'Aguardando verificação' : p.status)
 
 export default function ConsultaCaixa() {
-  const { dados } = useApp()
+  const { dados, user } = useApp()
+  const [gerando, setGerando] = useState(false)
   const [numero, setNumero] = useState('')
   const [conferidas, setConferidas] = useState(new Set())
   const [aviso, setAviso] = useState(null)
@@ -96,7 +100,20 @@ export default function ConsultaCaixa() {
     }, 300)
   }
 
-  const faltam = caixa && !caixa.naoAchou ? caixa.ainda.filter((p) => !conferidas.has(p.serial)) : []
+
+  const gerarPdf = async () => {
+    setGerando(true)
+    try {
+      const blob = await gerarPdfCaixa(caixa, {
+        pedidoDe: (p) => dados.pedidos.find((x) => x.id === p.pedido_id)?.numero,
+        situacaoDe: (p) => (p.reparo_resultado ? `${p.reparo_resultado} (reparo)` : situacao(p)),
+        usuario: user?.nome, fmtDataHora,
+      })
+      mostrarLaudo(blob, `Caixa ${caixa.numero}`, null, `Caixa ${caixa.numero}`)
+    } catch (er) { avisar('Não foi possível gerar o PDF: ' + er.message) }
+    setGerando(false)
+    campo.current?.focus()
+  }
 
   return (
     <div>
@@ -122,16 +139,16 @@ export default function ConsultaCaixa() {
             {caixa.cliente && <span className="chip">{caixa.cliente}</span>}
             <span className="chip">{caixa.situacao}</span>
             {caixa.quando && <span className="muted" style={{ fontSize: 13 }}>{fmtDataHora(caixa.quando)}</span>}
+            <button className="btn primario" style={{ marginLeft: 'auto' }} disabled={gerando} onClick={gerarPdf}
+              title="PDF com o número, o QR code e todos os IDs da caixa, para imprimir">{gerando ? '⏳ Gerando…' : '🖨 Gerar PDF'}</button>
           </div>
           <div style={{ display: 'flex', gap: 20, margin: '12px 0', flexWrap: 'wrap' }}>
             <div><div className="muted" style={{ fontSize: 13 }}>Ainda na caixa</div><div style={{ fontSize: 34, fontWeight: 800 }}>{caixa.ainda.length}</div></div>
-            {conferidas.size > 0 && <div><div className="muted" style={{ fontSize: 13 }}>Conferidas</div><div style={{ fontSize: 34, fontWeight: 800, color: 'var(--ok)' }}>{conferidas.size}</div></div>}
-            {conferidas.size > 0 && <div><div className="muted" style={{ fontSize: 13 }}>Faltam conferir</div><div style={{ fontSize: 34, fontWeight: 800, color: faltam.length ? 'var(--warn)' : 'var(--ok)' }}>{faltam.length}</div></div>}
             {caixa.sairam.length > 0 && <div><div className="muted" style={{ fontSize: 13 }}>Já saíram</div><div style={{ fontSize: 34, fontWeight: 800, color: 'var(--muted)' }}>{caixa.sairam.length}</div></div>}
           </div>
           <div className="tabela-rolagem" style={{ maxHeight: '55vh' }}>
             <table>
-              <thead><tr><th>#</th><th>ID</th><th>Modelo</th><th>Situação</th><th>Pedido</th><th></th></tr></thead>
+              <thead><tr><th>#</th><th>ID</th><th>Modelo</th><th>Situação</th><th>Pedido</th></tr></thead>
               <tbody>
                 {caixa.ainda.slice().sort((a, b) => a.serial.localeCompare(b.serial)).map((p, i) => {
                   const ped = dados.pedidos.find((x) => x.id === p.pedido_id)
@@ -140,7 +157,6 @@ export default function ConsultaCaixa() {
                     <tr key={p.id} style={ok ? { background: 'var(--ok-bg)' } : undefined}>
                       <td>{i + 1}</td><td className="mono" style={{ fontWeight: 700 }}>{p.serial}</td><td>{p.modelo || '—'}</td>
                       <td>{p.reparo_resultado ? `${p.reparo_resultado} (reparo)` : situacao(p)}</td><td className="mono">{ped?.numero || '—'}</td>
-                      <td>{ok ? '✓ conferida' : ''}</td>
                     </tr>
                   )
                 })}

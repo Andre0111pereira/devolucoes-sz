@@ -107,6 +107,17 @@ export function AreaSoltar({ onArquivos, aceitar = () => true, children, texto =
 }
 const avisarDepois = (m) => setTimeout(() => avisar(m), 0)
 
+// Clique no fundo escuro fecha a janela — mas só um clique de verdade (apertou E soltou no fundo).
+// Arrastar a barra de rolagem do fundo, ou selecionar um texto e soltar fora, não fecha mais.
+export function cliqueNoFundo(fechar) {
+  let apertouNoFundo = false
+  const naBarra = (e) => e.clientX >= e.currentTarget.clientWidth || e.clientY >= e.currentTarget.clientHeight
+  return {
+    onMouseDown: (e) => { apertouNoFundo = e.target === e.currentTarget && !naBarra(e) },
+    onClick: (e) => { if (apertouNoFundo && e.target === e.currentTarget && !naBarra(e)) fechar(); apertouNoFundo = false },
+  }
+}
+
 export function Modal({ titulo, onClose, children, largura }) {
   useEffect(() => {
     const f = (e) => e.key === 'Escape' && onClose()
@@ -114,7 +125,7 @@ export function Modal({ titulo, onClose, children, largura }) {
     return () => window.removeEventListener('keydown', f)
   }, [onClose])
   return (
-    <div className="fundo-modal" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="fundo-modal" {...cliqueNoFundo(onClose)}>
       <div className="modal" style={largura ? { width: largura } : null}>
         <button className="btn peq fechar" onClick={onClose}>Fechar ✕</button>
         <h2 style={{ marginBottom: 14 }}>{titulo}</h2>

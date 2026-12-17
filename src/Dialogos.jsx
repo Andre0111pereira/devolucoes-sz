@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react'
+import { cliqueNoFundo } from './componentes.jsx'
 
 // Mostra as confirmações e avisos pedidos por lib/dialogos.js
 export default function Dialogos() {
@@ -12,7 +13,7 @@ export default function Dialogos() {
   const d = lista[0]
   const fechar = (valor) => { d.resolver?.(valor); setLista((l) => l.slice(1)) }
   return (
-    <div className="fundo-modal" style={{ zIndex: 80, alignItems: 'center' }} onMouseDown={(e) => e.target === e.currentTarget && fechar(false)}>
+    <div className="fundo-modal" style={{ zIndex: 80, alignItems: 'center' }} {...cliqueNoFundo(() => fechar(false))}>
       <div className="modal" role="dialog" aria-modal="true" style={{ width: 'min(480px, 100%)' }}>
         <p style={{ fontSize: 16, margin: '0 0 18px', whiteSpace: 'pre-line' }}>{d.mensagem}</p>
         <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
