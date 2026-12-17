@@ -445,7 +445,7 @@ export async function incluirNoLoteSc(user, serial, loteId) {
 }
 
 // Lista colada (ex.: coluna de IDs da planilha que veio no e-mail). Inclui de uma vez.
-export async function incluirListaNoLoteSc(user, loteId, seriais) {
+export async function incluirListaNoLoteSc(user, loteId, seriais, { modelo: modeloFixo } = {}) {
   const [lote] = await db.list('lotes_sc', { id: loteId })
   const existentes = seriais.length ? await db.list('pecas', { serial: seriais }) : []
   const pedidosIds = [...new Set(existentes.map((p) => p.pedido_id).filter(Boolean))]
@@ -465,7 +465,7 @@ export async function incluirListaNoLoteSc(user, loteId, seriais) {
     if (emPedido) { resultado.dePedidos.push({ serial, numero: abertos.get(emPedido.pedido_id).numero }); continue }
     if (existentes.some((p) => p.serial === serial && !p.pedido_id && lotesAbertos.has(p.lote_sc_id))) { resultado.jaNoLote.push(serial); continue }
     const saida = saidas.find((s) => s.serial === serial)
-    novas.push({ pedido_id: null, lote_sc_id: lote.id, serial, modelo: modeloPorId(serial), status: 'Recebida', recebido_em: agora(),
+    novas.push({ pedido_id: null, lote_sc_id: lote.id, serial, modelo: modeloFixo || modeloPorId(serial), status: 'Recebida', recebido_em: agora(),
       recebido_por_nome: user.nome, garantia: verificarGarantia(saida?.data_saida, new Date(), dias).status, ...comUc(ucs[serial]) })
     resultado.incluidas.push(serial)
   }
@@ -1196,9 +1196,10 @@ export async function abrirLoteTriagem(user, { cliente, observacao } = {}) {
 // Bipa (ou cola) IDs separando POR MODELO: cada modelo tem o seu lote (caixa) aberto. A peça vai
 // para a caixa do modelo dela; ao completar 30, aquela caixa fecha e o próximo daquele modelo abre outra.
 // destinos: para cada ID incluído, em qual lote/modelo entrou e quantas a caixa ficou.
-export async function biparTriagem(user, { observacao } = {}, seriaisBrutos) {
+export async function biparTriagem(user, { observacao, fixarLoteId, modeloFixo } = {}, seriaisBrutos) {
   const seriais = [...new Set(seriaisBrutos)]
   const res = { incluidas: [], jaNoLote: [], dePedidos: [], fechados: [], destinos: [] }
+  if (fixarLoteId) return biparNaCaixaFixa(user, { observacao, fixarLoteId, modeloFixo }, seriais, res)
   const abertos = await db.list('lotes_sc', { recebimento_via: VIA_TRIAGEM, status: 'Recebendo' })
   const pecasAbertas = abertos.length ? await db.list('pecas', { lote_sc_id: abertos.map((l) => l.id) }) : []
   const caixas = abertos.map((l) => {
@@ -1239,6 +1240,34 @@ export async function iniciarTratativaLote(user, loteId) {
   await db.update('lotes_sc', loteId, { status: 'Convertido em pedido', pedido_id: pedido.id, pedido_numero: pedido.numero, resolvido_em: agora(), resolvido_por_nome: user.nome })
   await auditar(user, `Iniciou a tratativa do lote ${lote.numero}: pedido ${pedido.numero} (${pecas.length} peça(s))`, 'lote_sc', loteId)
   return atualizado
+}
+
+// Caixa FIXADA: tudo o que for bipado vai para essa caixa, qualquer que seja o modelo lido no ID
+// (mesma peça com SKU/ID de outra série). A peça fica com o modelo da caixa. Ao completar 30, a caixa fecha
+// e abre outra do mesmo modelo (e mesmo chip), que continua fixada (res.lote = caixa fixada agora).
+async function biparNaCaixaFixa(user, { observacao, fixarLoteId, modeloFixo }, seriais, res) {
+  let [lote] = await db.list('lotes_sc', { id: fixarLoteId })
+  if (!lote || lote.status === 'Cancelado' || lote.status === 'Convertido em pedido') throw new Error('A caixa fixada não existe mais (excluída ou já virou pedido). Desafixe e bipe de novo.')
+  const ps = await db.list('pecas', { lote_sc_id: lote.id })
+  const modelo = ps[0]?.modelo || modeloFixo || null
+  let qtd = lote.status === 'Recebendo' ? ps.length : TAM_LOTE_TRIAGEM // fechada (encheu): abre a próxima
+  const proxima = async () => {
+    if (lote.status === 'Recebendo') res.fechados.push({ ...(await concluirLoteSc(user, lote.id)), modelo })
+    const novo = await abrirLoteTriagem(user, { observacao })
+    lote = lote.chip ? await db.update('lotes_sc', novo.id, { chip: lote.chip }) : novo
+    qtd = 0
+  }
+  const fila = [...seriais]
+  while (fila.length) {
+    if (qtd >= TAM_LOTE_TRIAGEM) await proxima()
+    const r = await incluirListaNoLoteSc(user, lote.id, fila.splice(0, TAM_LOTE_TRIAGEM - qtd), { modelo })
+    for (const s of r.incluidas) { qtd++; res.destinos.push({ serial: s, modelo: modelo || modeloPorId(s), lote: lote.numero, loteId: lote.id, qtd }) }
+    res.incluidas.push(...r.incluidas); res.jaNoLote.push(...r.jaNoLote); res.dePedidos.push(...r.dePedidos)
+  }
+  if (qtd >= TAM_LOTE_TRIAGEM && lote.status === 'Recebendo') { res.fechados.push({ ...(await concluirLoteSc(user, lote.id)), modelo }); lote = { ...lote, status: 'Lote fechado' } }
+  res.lote = lote
+  res.modelo = modelo
+  return res
 }
 
 // Exclui uma caixa (lote) da triagem montada errado: apaga as peças bipadas nela (podem ser bipadas de novo)

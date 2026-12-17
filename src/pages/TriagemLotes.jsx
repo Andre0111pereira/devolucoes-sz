@@ -9,6 +9,8 @@ import { fmtDataHora, parseIds } from '../lib/regras.js'
 import { avisar, confirmar } from '../lib/dialogos.js'
 
 const CHAVE = 'sz_triagem_dados'
+const CHAVE_FIXO = 'sz_triagem_fixo' // { loteId, modelo }: caixa fixada (tudo o que bipar vai para ela)
+const lerFixo = () => { try { return JSON.parse(localStorage.getItem(CHAVE_FIXO)) || null } catch { return null } }
 const CHAVE_CX = 'sz_triagem_caixas' // modelo → número da caixa física neste computador
 const lerCx = () => { try { return JSON.parse(localStorage.getItem(CHAVE_CX)) || {} } catch { return {} } }
 const ler = () => { try { return JSON.parse(localStorage.getItem(CHAVE)) || {} } catch { return {} } }
@@ -29,6 +31,9 @@ export default function TriagemLotes() {
   const [verPecas, setVerPecas] = useState(null)
   const [ocupado, setOcupado] = useState(false)
   const [mapaCx, setMapaCx] = useState(lerCx)
+  const [fixo, setFixoEstado] = useState(lerFixo)
+  const fixoRef = useRef(fixo)
+  const setFixo = (f) => { fixoRef.current = f; setFixoEstado(f); try { if (f) localStorage.setItem(CHAVE_FIXO, JSON.stringify(f)); else localStorage.removeItem(CHAVE_FIXO) } catch { /* sem armazenamento */ } }
   const campo = useRef(null)
   useEffect(() => { try { localStorage.setItem(CHAVE, JSON.stringify(info)) } catch { /* sem armazenamento */ } }, [info])
   useEffect(() => { try { localStorage.setItem(CHAVE_CX, JSON.stringify(mapaCx)) } catch { /* sem armazenamento */ } }, [mapaCx])
@@ -74,13 +79,15 @@ export default function TriagemLotes() {
       const ids = fila.current.splice(0, fila.current.length)
       setNaFila(0)
       try {
-        const r = await biparTriagem(user, { observacao: info.observacao }, ids)
+        const fx = fixoRef.current
+        const r = await biparTriagem(user, { observacao: info.observacao, fixarLoteId: fx?.loteId, modeloFixo: fx?.modelo }, ids)
+        if (fx && r.lote) setFixo({ loteId: r.lote.id, modelo: r.modelo || fx.modelo })
         const d = r.destinos[r.destinos.length - 1]
         const fechouAgora = d && r.fechados.find((l) => l.id === d.loteId)
         setUltimo({ ...r, d, fechouAgora })
         bipe(r.fechados.length ? 'cheia' : r.incluidas.length && !r.jaNoLote.length && !r.dePedidos.length ? 'ok' : 'erro')
         recarregar()
-      } catch (er) { bipe('erro'); setUltimo({ incluidas: [], jaNoLote: [], dePedidos: [], fechados: [], destinos: [], erro: er.message }) }
+      } catch (er) { bipe('erro'); if (fixoRef.current && /caixa fixada/.test(er.message)) setFixo(null); setUltimo({ incluidas: [], jaNoLote: [], dePedidos: [], fechados: [], destinos: [], erro: er.message }) }
     }
     gravando.current = false
     campo.current?.focus()
@@ -101,10 +108,16 @@ export default function TriagemLotes() {
     const n = pecasDe(lote.id).length
     if (!(await confirmar(`Excluir ${rotulo} (lote ${lote.numero})? As ${n} peça(s) bipadas nela saem do sistema e podem ser bipadas de novo. Se a etiqueta já foi colada, descarte-a.`, { perigo: true, ok: 'Excluir caixa' }))) return
     setOcupado(true)
-    try { const q = await excluirCaixaTriagem(user, lote); if (ultimo?.d?.loteId === lote.id) setUltimo(null); recarregar(); avisar(`Caixa excluída: lote ${lote.numero} (${q} peça(s) apagadas). Pode bipar de novo.`) }
+    try { const q = await excluirCaixaTriagem(user, lote); if (ultimo?.d?.loteId === lote.id) setUltimo(null); if (fixoRef.current?.loteId === lote.id) setFixo(null); recarregar(); avisar(`Caixa excluída: lote ${lote.numero} (${q} peça(s) apagadas). Pode bipar de novo.`) }
     catch (er) { avisar(er.message) }
     setOcupado(false)
   }
+
+  const alternarFixo = (cx) => {
+    setFixo(fixo?.loteId === cx.lote.id ? null : { loteId: cx.lote.id, modelo: cx.modelo !== '—' ? cx.modelo : null })
+    campo.current?.focus()
+  }
+  const caixaFixa = fixo && caixas.find((c) => c.lote.id === fixo.loteId)
 
   const mudarChip = async (lote, chip) => {
     try {
@@ -156,6 +169,12 @@ export default function TriagemLotes() {
           <button className="btn primario">OK</button>
         </form>
         {naFila > 0 && <div className="muted" style={{ fontSize: 12.5, marginTop: 4 }}>⏳ gravando {naFila}…</div>}
+        {fixo && (
+          <div className="alerta warn" style={{ marginTop: 10, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <span>📌 <b>Caixa fixada{caixaFixa ? ` ${caixaFixa.n}` : ''}: {fixo.modelo || '—'}</b> — tudo o que bipar vai para ela, mesmo com ID de outro modelo{caixaFixa ? '' : ' (a caixa encheu: a próxima abre no próximo ID bipado)'}.</span>
+            <button type="button" className="btn peq" onClick={() => { setFixo(null); campo.current?.focus() }}>Desativar</button>
+          </div>
+        )}
 
         {ultimo && (ultimo.d ? (() => {
           const n = numeroCaixa(ultimo.d.modelo)
@@ -200,7 +219,7 @@ export default function TriagemLotes() {
         {!caixas.length ? <div className="vazio">Nenhuma caixa aberta: bipe uma peça e o sistema abre a caixa do modelo dela.</div> : (
           <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))', gap: 10 }}>
             {caixas.map((cx) => (
-              <div key={cx.lote.id} style={{ border: '2px solid ' + (ultimo?.d?.loteId === cx.lote.id ? 'var(--navy)' : 'var(--line)'), borderRadius: 12, padding: 12 }}>
+              <div key={cx.lote.id} style={{ border: '2px solid ' + (fixo?.loteId === cx.lote.id ? 'var(--warn)' : ultimo?.d?.loteId === cx.lote.id ? 'var(--navy)' : 'var(--line)'), background: fixo?.loteId === cx.lote.id ? 'var(--warn-bg)' : undefined, borderRadius: 12, padding: 12 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
                   <b style={{ fontSize: 22 }}>Caixa {cx.n}</b><span className="mono muted" style={{ fontSize: 12 }}>{cx.lote.numero}</span>
                 </div>
@@ -209,6 +228,8 @@ export default function TriagemLotes() {
                 <div style={{ fontSize: 30, fontWeight: 800, color: 'var(--navy)', lineHeight: 1.1 }}>{cx.pecas.length}<span style={{ fontSize: 16 }}> / {TAM_LOTE_TRIAGEM}</span></div>
                 <div className="barra-sep" style={{ margin: '6px 0' }}><div style={{ width: `${Math.round((cx.pecas.length / TAM_LOTE_TRIAGEM) * 100)}%`, background: 'var(--navy)' }} /></div>
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  <button className={'btn peq' + (fixo?.loteId === cx.lote.id ? ' laranja' : '')} disabled={!cx.pecas.length} onClick={() => alternarFixo(cx)}
+                    title="Liga/desliga: tudo o que bipar vai para esta caixa, mesmo com ID de outro modelo">{fixo?.loteId === cx.lote.id ? '📌 Fixada (desativar)' : '📌 Fixar caixa'}</button>
                   <button className="btn peq" disabled={ocupado || !cx.pecas.length} onClick={() => fecharAgora(cx)} title="Para a sobra: fecha com menos de 30">Fechar agora</button>
                   <button className="btn peq" onClick={() => setVerPecas(verPecas === cx.lote.id ? null : cx.lote.id)}>{verPecas === cx.lote.id ? 'Esconder' : 'Ver peças'}</button>
                   <button className="btn peq perigo" disabled={ocupado} onClick={() => excluir(cx.lote, `a caixa ${cx.n} (${cx.modelo})`)} title="Apaga a caixa e as peças bipadas nela">🗑 Excluir caixa</button>
