@@ -4,7 +4,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { useApp } from '../contexto.jsx'
 import { BadgeLote } from './LotesSc.jsx'
-import { TAM_LOTE_TRIAGEM, VIA_TRIAGEM, biparTriagem, concluirLoteSc, iniciarTratativaLote, reimprimirEtiquetaTriagem, removerPecaBipada } from '../lib/api.js'
+import { TAM_LOTE_TRIAGEM, VIA_TRIAGEM, biparTriagem, concluirLoteSc, excluirCaixaTriagem, iniciarTratativaLote, reimprimirEtiquetaTriagem, removerPecaBipada } from '../lib/api.js'
 import { fmtDataHora, parseIds } from '../lib/regras.js'
 import { avisar, confirmar } from '../lib/dialogos.js'
 
@@ -34,11 +34,13 @@ export default function TriagemLotes() {
   useEffect(() => { try { localStorage.setItem(CHAVE_CX, JSON.stringify(mapaCx)) } catch { /* sem armazenamento */ } }, [mapaCx])
   useEffect(() => { campo.current?.focus() }, [])
 
-  const lotes = dados.lotesSc.filter((l) => l.recebimento_via === VIA_TRIAGEM).sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)))
+  const lotes = dados.lotesSc.filter((l) => l.recebimento_via === VIA_TRIAGEM && l.status !== 'Cancelado').sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)))
   const pecasDe = (id) => dados.pecas.filter((p) => p.lote_sc_id === id)
   const modeloDoLote = (l) => pecasDe(l.id)[0]?.modelo || Object.keys(l.totais || {})[0] || '—'
   // Caixas abertas (uma por modelo), numeradas: o mesmo modelo continua na mesma caixa física.
-  const abertos = lotes.filter((l) => l.status === 'Recebendo').map((l) => ({ lote: l, modelo: modeloDoLote(l), pecas: pecasDe(l.id) }))
+  // (da mais antiga para a mais nova: a primeira caixa aberta é a Caixa 1)
+  const abertos = lotes.filter((l) => l.status === 'Recebendo').sort((a, b) => String(a.criado_em).localeCompare(String(b.criado_em)))
+    .map((l) => ({ lote: l, modelo: modeloDoLote(l), pecas: pecasDe(l.id) }))
   const numeroCaixa = (modelo, mapa = mapaCx) => {
     const usados = new Set(abertos.filter((c) => c.modelo !== modelo).map((c) => mapa[c.modelo]).filter(Boolean))
     if (mapa[modelo] && !usados.has(mapa[modelo])) return mapa[modelo]
@@ -94,6 +96,15 @@ export default function TriagemLotes() {
   }
   // volta o cursor para o campo depois de qualquer ação na tela
   useEffect(() => { if (!ocupado) campo.current?.focus() }, [ocupado])
+
+  const excluir = async (lote, rotulo) => {
+    const n = pecasDe(lote.id).length
+    if (!(await confirmar(`Excluir ${rotulo} (lote ${lote.numero})? As ${n} peça(s) bipadas nela saem do sistema e podem ser bipadas de novo. Se a etiqueta já foi colada, descarte-a.`, { perigo: true, ok: 'Excluir caixa' }))) return
+    setOcupado(true)
+    try { const q = await excluirCaixaTriagem(user, lote); if (ultimo?.d?.loteId === lote.id) setUltimo(null); recarregar(); avisar(`Caixa excluída: lote ${lote.numero} (${q} peça(s) apagadas). Pode bipar de novo.`) }
+    catch (er) { avisar(er.message) }
+    setOcupado(false)
+  }
 
   const fecharAgora = async (cx) => {
     if (!(await confirmar(`Fechar a caixa ${cx.n} (${cx.modelo}) com ${cx.pecas.length} peça(s)? Lote ${cx.lote.numero}.`))) return
@@ -183,6 +194,7 @@ export default function TriagemLotes() {
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                   <button className="btn peq" disabled={ocupado || !cx.pecas.length} onClick={() => fecharAgora(cx)} title="Para a sobra: fecha com menos de 30">Fechar agora</button>
                   <button className="btn peq" onClick={() => setVerPecas(verPecas === cx.lote.id ? null : cx.lote.id)}>{verPecas === cx.lote.id ? 'Esconder' : 'Ver peças'}</button>
+                  <button className="btn peq perigo" disabled={ocupado} onClick={() => excluir(cx.lote, `a caixa ${cx.n} (${cx.modelo})`)} title="Apaga a caixa e as peças bipadas nela">🗑 Excluir caixa</button>
                 </div>
                 {verPecas === cx.lote.id && (
                   <div style={{ maxHeight: 200, overflow: 'auto', marginTop: 6 }}>
@@ -220,6 +232,7 @@ export default function TriagemLotes() {
                   <td className="mono">{l.pedido_numero ? <>{l.pedido_numero} <span className="muted" style={{ fontFamily: 'inherit', fontSize: 12 }}>· {dados.pedidos.find((p) => p.id === l.pedido_id)?.status || ''}</span></> : '—'}</td>
                   <td style={{ whiteSpace: 'nowrap' }}>
                     {l.status === 'Lote fechado' && <button className="btn peq primario" disabled={ocupado} onClick={() => iniciar([l])}>▶ Iniciar tratativa</button>}{' '}
+                    {l.status === 'Lote fechado' && <><button className="btn peq perigo" disabled={ocupado} onClick={() => excluir(l, `a caixa ${modeloDoLote(l)}`)} title="Apaga o lote e as peças bipadas nele">🗑 Excluir</button>{' '}</>}
                     {l.status !== 'Recebendo' && <button className="btn peq laranja" disabled={!pecasDe(l.id).length} onClick={() => reimprimir(l)} title={l.etiqueta_pedida_em ? `Última vez pedida: ${fmtDataHora(l.etiqueta_pedida_em)}` : ''}>🖨 Reimprimir na Zebra</button>}
                   </td>
                 </tr>

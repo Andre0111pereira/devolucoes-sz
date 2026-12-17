@@ -1241,6 +1241,19 @@ export async function iniciarTratativaLote(user, loteId) {
   return atualizado
 }
 
+// Exclui uma caixa (lote) da triagem montada errado: apaga as peças bipadas nela (podem ser bipadas de novo)
+// e o lote some da tela (fica como Cancelado só no histórico/auditoria). Não vale depois da tratativa iniciada.
+export async function excluirCaixaTriagem(user, lote) {
+  const [l] = await db.list('lotes_sc', { id: lote.id })
+  if (!l || l.recebimento_via !== VIA_TRIAGEM) throw new Error('Lote de triagem não encontrado.')
+  if (!['Recebendo', 'Lote fechado'].includes(l.status)) throw new Error(`O lote ${l.numero} já virou pedido (${l.pedido_numero || 'tratativa iniciada'}); não dá mais para excluir.`)
+  const pecas = (await db.list('pecas', { lote_sc_id: l.id })).filter((p) => !p.pedido_id)
+  for (const p of pecas) await db.remove('pecas', p.id)
+  await db.update('lotes_sc', l.id, { status: 'Cancelado', destino: 'Caixa excluída na triagem', resolvido_em: agora(), resolvido_por_nome: user.nome })
+  await auditar(user, `Excluiu a caixa do lote de triagem ${l.numero} (${pecas.length} peça(s) apagadas)`, 'lote_sc', l.id)
+  return pecas.length
+}
+
 // Pede (de novo) as etiquetas do lote na Zebra: o servidor de etiquetas vê a marcação e põe na fila.
 export async function reimprimirEtiquetaTriagem(user, lote) {
   const r = await db.update('lotes_sc', lote.id, { etiqueta_pedida_em: agora() })
