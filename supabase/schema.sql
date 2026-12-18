@@ -708,3 +708,8 @@ alter table public.pecas add column if not exists reparo_por_nome text;
 
 -- Reparo feito pelo técnico na análise (peça com defeito que foi consertada → estoque): o que foi feito
 alter table pecas add column if not exists reparo_descricao text;
+
+-- Assinaturas do laudo: quem fez triagem / análise / reparo (nome do cadastro, só no laudo) e quem validou
+alter table pecas add column if not exists assinaturas jsonb;
+alter table pecas add column if not exists fotos_reparo jsonb not null default '[]'::jsonb;  -- fotos do conserto (só no laudo interno)
+alter table pedidos add column if not exists validado_por jsonb;

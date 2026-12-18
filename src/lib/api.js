@@ -13,6 +13,9 @@ export async function auditar(user, acao, entidade, entidade_id, detalhe) {
   } catch (e) { console.warn('Falha ao gravar auditoria', e) }
 }
 
+// Quem assina no laudo: nome real do cadastro (só no laudo; nas telas aparece o perfil).
+export const assinaturaDe = (user) => ({ nome: user?.nomeLaudo || user?.nome || 'Laboratório', perfil: user?.perfil || null })
+
 // Envia e-mail ao Suporte (endereço definido em Configurações).
 async function avisarSuporte(assunto, mensagem) {
   try { const cfg = await lerConfig(); await db.notify(assunto, mensagem, cfg.email_suporte) } catch (e) { console.warn(e) }
@@ -678,10 +681,11 @@ export async function marcarBoas(user, pedidoId, pecaIds) {
   // As fotos ficam: peça sem anomalia também leva as fotos ao laudo (inclusive as da análise em andamento).
   for (const p of await db.list('pecas', { id: pecaIds })) {
     const doRascunho = p.analise_rascunho?.fotos || []
-    if (doRascunho.length) {
-      const fotos = [...new Set([...fotosDe(p), ...doRascunho])]
-      await db.update('pecas', p.id, { fotos, foto_path: fotos[0] || null })
-    }
+    const tri = p.analise_rascunho?.tecnico?.enviado_por_laudo
+    const { reparo: _r, ...outras } = p.assinaturas || {}
+    const assinaturas = { ...outras, analise: assinaturaDe(user), ...(tri ? { triagem: tri } : {}) }
+    const fotos = [...new Set([...fotosDe(p), ...doRascunho])]
+    await db.update('pecas', p.id, { assinaturas, ...(doRascunho.length ? { fotos, foto_path: fotos[0] || null } : {}) })
   }
   await db.updateMany('pecas', pecaIds, {
     status: 'Boa', problema: null,
@@ -694,7 +698,7 @@ export async function marcarBoas(user, pedidoId, pecaIds) {
 
 // Análise em andamento (feita por etapas): guarda o que já foi feito na peça para continuar depois,
 // sem perder nada. A peça continua "Recebida" até ser concluída como boa ou com defeito.
-export async function salvarRascunhoAnalise(user, peca, rascunho, fotosNovas = []) {
+export async function salvarRascunhoAnalise(user, peca, rascunho, fotosNovas = [], fotosReparoNovas = []) {
   if (peca.pedido_id) await garantirInicioAnalise(user, peca.pedido_id)
   const fotos = [...(rascunho.fotos || [])]
   let i = 0
@@ -702,6 +706,13 @@ export async function salvarRascunhoAnalise(user, peca, rascunho, fotosNovas = [
     const blob = await reduzirImagem(f)
     fotos.push(await db.upload(`fotos/${peca.pedido_id}/${peca.serial}-${Date.now()}-${i++}.jpg`, blob, 'image/jpeg'))
   }
+  // fotos do conserto: separadas (só no laudo interno)
+  const fotos_reparo = [...(rascunho.fotos_reparo || [])]
+  for (const f of fotosReparoNovas) {
+    const blob = await reduzirImagem(f)
+    fotos_reparo.push(await db.upload(`fotos/${peca.pedido_id}/${peca.serial}-conserto-${Date.now()}-${i++}.jpg`, blob, 'image/jpeg'))
+  }
+  rascunho = { ...rascunho, fotos_reparo }
   // quem salva a ficha depois do envio não tira a peça da análise técnica
   const tecnico = rascunho.tecnico || peca.analise_rascunho?.tecnico
   const r = { ...rascunho, ...(tecnico ? { tecnico } : {}), fotos, salvo_em: agora(), salvo_por_nome: user.nome }
@@ -714,7 +725,7 @@ export async function salvarRascunhoAnalise(user, peca, rascunho, fotosNovas = [
 // (testes, defeito suspeito, fotos, anotação). Ela continua "Recebida" até o técnico concluir.
 export async function enviarParaTecnico(user, peca, rascunho = {}, fotosNovas = [], motivo = '') {
   const base = rascunho && Object.keys(rascunho).length ? rascunho : (peca.analise_rascunho || {})
-  const r = await salvarRascunhoAnalise(user, peca, { ...base, tecnico: { enviado_em: agora(), enviado_por_nome: user.nome, motivo: String(motivo || '').trim() } }, fotosNovas)
+  const r = await salvarRascunhoAnalise(user, peca, { ...base, tecnico: { enviado_em: agora(), enviado_por_nome: user.nome, enviado_por_laudo: assinaturaDe(user), motivo: String(motivo || '').trim() } }, fotosNovas)
   await auditar(user, `Enviou ${peca.serial} para a análise técnica`, 'peca', peca.id, { motivo })
   return r
 }
@@ -736,7 +747,9 @@ export async function marcarBoaComDados(user, peca, { testes = [], parecer, ulti
     const blob = await reduzirImagem(f)
     fotos.push(await db.upload(`fotos/${peca.pedido_id}/${peca.serial}-${Date.now()}-${i++}.jpg`, blob, 'image/jpeg'))
   }
-  await db.update('pecas', peca.id, { analise_rascunho: null, fotos, foto_path: fotos[0] || null })
+  const tri = peca.analise_rascunho?.tecnico?.enviado_por_laudo
+  await db.update('pecas', peca.id, { analise_rascunho: null, fotos, foto_path: fotos[0] || null,
+    ...(tri ? { assinaturas: { ...(peca.assinaturas || {}), triagem: tri } } : {}) })
   await marcarBoas(user, peca.pedido_id, [peca.id])
   await db.update('pecas', peca.id, { testes, defeitos: [], parecer: parecer?.trim() || null, ...(ultima_comunicacao ? { ultima_comunicacao } : {}) })
 }
@@ -754,7 +767,7 @@ export async function salvarDadosAnalise(user, peca, campos) {
 // O destino físico (estoque, cliente, descarte…) é dado depois, na destinação final.
 // reparo: undefined = não mexe · null = sem reparo · { descricao } = o técnico consertou (vai para o estoque;
 // o laudo continua mostrando o defeito constatado e acrescenta o reparo feito).
-export async function registrarRuim(user, peca, { problema, defeitos = [], testes = [], causa, garantia_cobertura, garantia_motivo, fotosManter = [], fotosNovas = [], parecer, ultima_comunicacao, reparo }) {
+export async function registrarRuim(user, peca, { problema, defeitos = [], testes = [], causa, garantia_cobertura, garantia_motivo, fotosManter = [], fotosNovas = [], parecer, ultima_comunicacao, reparo, fotosReparo }) {
   if (reparo && !reparo.descricao?.trim()) throw new Error('Descreva o que foi feito no reparo (vai no laudo).')
   if (user.perfil === 'laboratorio') throw new Error('A peça com defeito é registrada pelo técnico. Use "Enviar para análise técnica".')
   if (peca.pedido_id) await garantirInicioAnalise(user, peca.pedido_id)
@@ -764,7 +777,12 @@ export async function registrarRuim(user, peca, { problema, defeitos = [], teste
     const blob = await reduzirImagem(f)
     fotos.push(await db.upload(`fotos/${peca.pedido_id}/${peca.serial}-${Date.now()}-${i++}.jpg`, blob, 'image/jpeg'))
   }
-  await db.update('pecas', peca.id, { status: 'Ruim', problema, fotos, foto_path: fotos[0] || null, analisado_em: agora(), analisado_por_nome: user.nome,
+  const tri = peca.analise_rascunho?.tecnico?.enviado_por_laudo
+  const { reparo: repAnt, ...outras } = peca.assinaturas || {}
+  const assinaturas = { ...outras, analise: assinaturaDe(user), ...(tri ? { triagem: tri } : {}),
+    ...(reparo ? { reparo: peca.reparo_resultado === 'Salvou' && repAnt ? repAnt : assinaturaDe(user) } : reparo === undefined && repAnt ? { reparo: repAnt } : {}) }
+  await db.update('pecas', peca.id, { status: 'Ruim', problema, fotos, foto_path: fotos[0] || null, analisado_em: agora(), analisado_por_nome: user.nome, assinaturas,
+    ...(fotosReparo !== undefined ? { fotos_reparo: reparo ? fotosReparo : [] } : {}),
     parecer: parecer?.trim() || null, ultima_comunicacao: ultima_comunicacao || peca.ultima_comunicacao || await comunicacaoDe(peca.serial),
     defeitos, testes, causa: causa || null, analise_rascunho: null,
     ...(reparo === undefined ? {} : reparo
@@ -780,6 +798,7 @@ export async function registrarRuim(user, peca, { problema, defeitos = [], teste
 export async function desfazerAnalise(user, peca) {
   await db.update('pecas', peca.id, { status: 'Recebida', problema: null, destinacao: null, deposito: null, foto_path: null, fotos: [], analisado_em: null, analisado_por_nome: null,
     defeitos: [], testes: [], causa: null, garantia_cobertura: null, garantia_motivo: null,
+    assinaturas: peca.assinaturas?.triagem ? { triagem: peca.assinaturas.triagem } : null,
     ...(peca.reparo_resultado && !peca.caixa_reparo_id ? { reparo_resultado: null, reparo_descricao: null, reparo_em: null, reparo_por_nome: null } : {}) })
   await recalcularPedido(peca.pedido_id)
   await auditar(user, `Desfez a análise de ${peca.serial}`, 'peca', peca.id)
@@ -843,9 +862,12 @@ async function montarLaudo(pedidoId, analista, interno) {
   const fotos = {}
   // foto que não existe mais no armazenamento não impede o laudo: entra como falha (aviso a quem abriu)
   for (const p of pecas) { const lista = fotosDe(p); if (lista.length) fotos[p.id] = await Promise.all(lista.map((f) => db.url(f).catch(() => null))) }
-  // Quem assina o laudo: nome e cargo definidos em Configurações.
+  // fotos do conserto: só na versão interna (a do cliente leva as fotos da análise)
+  const fotosReparo = {}
+  if (interno) for (const p of pecas) { const l = Array.isArray(p.fotos_reparo) ? p.fotos_reparo : []; if (l.length) fotosReparo[p.id] = await Promise.all(l.map((f) => db.url(f).catch(() => null))) }
+  // Responsável: nome e cargo definidos em Configurações; os analistas vêm de cada peça (assinaturas).
   const cfg = await lerConfig()
-  const blob = await gerarLaudoPdf({ pedido, pecas, fotos, analista: cfg.assinatura_nome || cfg.analista_laudo || analista || pedido.analista_nome, cargo: cfg.assinatura_cargo, interno })
+  const blob = await gerarLaudoPdf({ pedido, pecas, fotos, fotosReparo, analista: cfg.assinatura_nome || cfg.analista_laudo || analista || pedido.analista_nome, cargo: cfg.assinatura_cargo, interno })
   return { pedido, pecas, ruins, blob, formato: FORMATO_LAUDO }
 }
 
@@ -861,7 +883,7 @@ export async function laudoInterno(pedidoId) {
 export async function concluirAnalise(user, pedidoId) {
   if (user.perfil === 'laboratorio') throw new Error('A validação final e o laudo são feitos pelo técnico.')
   // grava a data de conclusão antes de gerar, para o laudo sair com a data certa
-  await db.update('pedidos', pedidoId, { concluido_em: agora() })
+  await db.update('pedidos', pedidoId, { concluido_em: agora(), validado_por: assinaturaDe(user) })
   await completarComunicacao((await db.list('pecas', { pedido_id: pedidoId })).filter((p) => p.status === 'Boa' || p.status === 'Ruim'))
   const { pedido, pecas, ruins, blob, formato } = await montarLaudo(pedidoId, user.nome, false)
   const laudo_path = await db.upload(`laudos/${pedido.numero}.pdf`, blob, 'application/pdf')

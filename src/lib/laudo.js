@@ -45,7 +45,7 @@ const tamanhoImagem = (url) => new Promise((res) => { const i = new Image(); i.o
 // interno = true  → versão curta (cabe em uma folha por equipamento) + decisão do Suporte e destino final.
 // fotos = { [id da peça]: [urls] }
 // docBase: monta este laudo no fim de um PDF já começado (laudos individuais juntos para impressão).
-export async function gerarLaudoPdf({ pedido, pecas, fotos = {}, analista, cargo, interno = false, docBase = null }) {
+export async function gerarLaudoPdf({ pedido, pecas, fotos = {}, fotosReparo = {}, analista, cargo, interno = false, docBase = null }) {
   const doc = docBase || new jsPDF({ unit: 'mm', format: 'a4', compress: true })
   if (docBase?.__usado) doc.addPage()
   if (docBase) docBase.__usado = true
@@ -187,13 +187,15 @@ export async function gerarLaudoPdf({ pedido, pecas, fotos = {}, analista, cargo
       const { boa, blocos, corpo, lh } = fichaDe(p)
       // fotos carregadas antes, para a ficha e a primeira linha de fotos ficarem na mesma página
       const imgs = []
-      for (const u of fotos[p.id] || []) {
+      const urls = [...(fotos[p.id] || []).map((u) => [u, false]), ...(interno ? (fotosReparo[p.id] || []).map((u) => [u, true]) : [])]
+      for (const [u, conserto] of urls) {
         // tenta duas vezes; se a foto não carregar, o laudo sai sem ela e avisa quem abriu
         const d = u ? await paraDataUrl(u).catch(() => paraDataUrl(u)).catch(() => null) : null
         const dim = d ? await tamanhoImagem(d) : null
-        if (d && dim) imgs.push({ d, dim })
+        if (d && dim) imgs.push({ d, dim, conserto })
         else falhas.push(p.serial)
       }
+      const nConserto = imgs.filter((im) => im.conserto).length
       // fotos ao lado do texto, dentro da ficha: uma foto maior quando é só uma (laudo do cliente), senão duas por linha
       const PX = M + L * FR, PW = L * (1 - FR) - 4
       const porLinha = !interno && imgs.length === 1 ? 1 : 2
@@ -213,13 +215,14 @@ export async function gerarLaudoPdf({ pedido, pecas, fotos = {}, analista, cargo
       doc.setDrawColor(210); doc.setLineWidth(0.3); doc.rect(M, topo, L, caixa)
       if (imgs.length) {
         doc.setFont('helvetica', 'normal'); doc.setFontSize(7.4); doc.setTextColor(...CINZA)
-        doc.text(`${interno ? 'FOTOS' : 'REGISTRO FOTOGRÁFICO'} (${imgs.length})`, PX, topo + 5.5)
+        doc.text(interno ? [imgs.length - nConserto ? `FOTOS (${imgs.length - nConserto})` : '', nConserto ? `CONSERTO (${nConserto}, borda verde)` : ''].filter(Boolean).join(' · ') : `REGISTRO FOTOGRÁFICO (${imgs.length})`, PX, topo + 5.5)
         imgs.forEach((im, i) => {
           const e = im.dim ? Math.min(TW / im.dim.w, TH / im.dim.h) : 1
           const fw = im.dim ? im.dim.w * e : TW, fh = im.dim ? im.dim.h * e : TH
           const fx = PX + (i % porLinha) * (TW + 3) + (TW - fw) / 2, fy = topo + 7.5 + Math.floor(i / porLinha) * (TH + 2)
           doc.addImage(im.d, 'JPEG', fx, fy, fw, fh, undefined, 'MEDIUM')
-          doc.setDrawColor(190); doc.rect(fx, fy, fw, fh)
+          if (im.conserto) { doc.setDrawColor(...VERDE); doc.setLineWidth(0.8) } else { doc.setDrawColor(190); doc.setLineWidth(0.3) }
+          doc.rect(fx, fy, fw, fh); doc.setLineWidth(0.3)
         })
       }
       let ty = topo + 5.5
@@ -263,11 +266,41 @@ export async function gerarLaudoPdf({ pedido, pecas, fotos = {}, analista, cargo
     ? `Resultado válido para o equipamento ID ${lista[0].serial}, nas condições verificadas em ${fmtData(dataAnalise)}.`
     : `Resultados válidos para os equipamentos identificados acima, nas condições verificadas em ${fmtData(dataAnalise)}.`, W / 2, y, { align: 'center' })
   y += 6
-  const cx = W / 2
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(10.2); doc.setTextColor(...TEXTO)
-  doc.text(analista || 'Laboratório', cx, y + 4.8, { align: 'center' })
-  doc.setFont('helvetica', 'normal'); doc.setFontSize(8.6); doc.setTextColor(...CINZA)
-  doc.text(cargo || 'Analista responsável · Laboratório de Análise Técnica', cx, y + 9, { align: 'center' })
+  // Quem fez a análise (triagem, análise técnica, reparo, validação final), com o nome do cadastro,
+  // e o responsável definido em Configurações. Laudos antigos (sem esse registro): só o responsável.
+  const CARGO = { laboratorio: 'Analista de laboratório', tecnico: 'Técnico', gestao: 'Gestão' }
+  const pessoas = new Map()
+  const juntar = (a, papel) => {
+    if (!a?.nome) return
+    const k = a.nome.trim().toLowerCase()
+    const x = pessoas.get(k) || { nome: a.nome.trim(), perfil: a.perfil, papeis: [] }
+    if (!x.papeis.includes(papel)) x.papeis.push(papel)
+    pessoas.set(k, x)
+  }
+  for (const p of lista) {
+    const as = p.assinaturas || {}
+    juntar(as.triagem, 'Triagem')
+    juntar(as.analise, as.analise?.perfil === 'tecnico' ? 'Análise técnica' : 'Análise')
+    if (p.reparo_resultado === 'Salvou') juntar(as.reparo, 'Reparo')
+  }
+  juntar(pedido.validado_por, 'Validação final')
+  const cols = [...pessoas.values()].map((x) => ({ nome: x.nome, l1: CARGO[x.perfil] || 'Laboratório', l2: x.papeis.join(' · ') }))
+  if (!cols.some((c) => c.nome.toLowerCase() === String(analista || '').trim().toLowerCase()))
+    cols.push({ nome: analista || 'Laboratório', l1: cargo || 'Analista responsável · Laboratório de Análise Técnica', l2: cols.length ? 'Responsável' : '' })
+  const porLinha = Math.min(cols.length, 4)
+  for (let i = 0; i < cols.length; i += porLinha) {
+    garantir(16)
+    const linha = cols.slice(i, i + porLinha), cw = L / linha.length
+    linha.forEach((c, j) => {
+      const cx = M + cw * j + cw / 2
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(10.2); doc.setTextColor(...TEXTO)
+      doc.text(doc.splitTextToSize(c.nome, cw - 4)[0], cx, y + 4.8, { align: 'center' })
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(8.2); doc.setTextColor(...CINZA)
+      doc.text(doc.splitTextToSize(c.l1, cw - 4)[0], cx, y + 9, { align: 'center' })
+      if (c.l2) doc.text(doc.splitTextToSize(c.l2, cw - 4)[0], cx, y + 12.6, { align: 'center' })
+    })
+    y += 16
+  }
 
   // ---------------- Rodapé ----------------
   // numeração própria de cada laudo (no PDF com vários laudos individuais, cada um conta as suas páginas)

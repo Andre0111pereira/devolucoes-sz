@@ -48,7 +48,11 @@ function supabaseBackend() {
       // Na tela e no registro aparece o perfil (Suporte, Laboratório, Gestão), não o nome da pessoa.
       // Quem fez cada ação continua identificado pelo id do usuário na auditoria do banco.
       const perfil = p?.perfil || 'suporte'
-      perfilCache = { id: u.id, email: u.email, nome: { suporte: 'Suporte', laboratorio: 'Laboratório', gestao: 'Gestão', recebimento: 'Recebimento', tecnico: 'Técnico' }[perfil], perfil }
+      // nomeLaudo: nome do cadastro, usado só para assinar o laudo (nunca aparece nas telas).
+      // Cadastro sem nome completo (ex.: "mariana.araujo") vira "Mariana Araujo".
+      const bruto = String(p?.nome || u.email?.split('@')[0] || '').trim()
+      const nomeLaudo = /\s/.test(bruto) ? bruto : bruto.split(/[._-]+/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(' ')
+      perfilCache = { id: u.id, email: u.email, nome: { suporte: 'Suporte', laboratorio: 'Laboratório', gestao: 'Gestão', recebimento: 'Recebimento', tecnico: 'Técnico' }[perfil], perfil, nomeLaudo }
       return perfilCache
     },
     async login(email, senha) {
@@ -231,10 +235,10 @@ function demoBackend() {
     Object.entries(match).every(([k, v]) => (Array.isArray(v) ? v.includes(row[k]) : row[k] === v))
   const usuarios = [
     { id: 'u-suporte', nome: 'Suporte', perfil: 'suporte', email: 'suporte@exemplo' },
-    { id: 'u-lab', nome: 'Laboratório', perfil: 'laboratorio', email: 'laboratorio@exemplo' },
+    { id: 'u-lab', nome: 'Laboratório', perfil: 'laboratorio', email: 'laboratorio@exemplo', nomeLaudo: 'Analista Exemplo' },
     { id: 'u-gestao', nome: 'Gestão', perfil: 'gestao', email: 'gestao@exemplo' },
     { id: 'u-recebimento', nome: 'Recebimento', perfil: 'recebimento', email: 'recebimento@exemplo' },
-    { id: 'u-tecnico', nome: 'Técnico', perfil: 'tecnico', email: 'tecnico@exemplo' },
+    { id: 'u-tecnico', nome: 'Técnico', perfil: 'tecnico', email: 'tecnico@exemplo', nomeLaudo: 'Técnico Exemplo' },
   ]
   const authOuv = new Set()
 

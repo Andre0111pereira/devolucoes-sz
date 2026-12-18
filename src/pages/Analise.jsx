@@ -87,6 +87,10 @@ function FormAnalise({ peca, onClose, onConcluida }) {
   // O técnico consertou a peça: continua "com anomalia" no laudo (o defeito existia), mas vai para o estoque.
   const [reparado, setReparado] = useState(() => (r ? !!r.reparado : peca.reparo_resultado === 'Salvou'))
   const [reparoTxt, setReparoTxt] = useState(() => (r ? r.reparoTxt || '' : peca.reparo_descricao || ''))
+  // Fotos do conserto: separadas das fotos da análise (essas vão ao cliente; as do conserto só no laudo interno)
+  const [manterReparo, setManterReparo] = useState(() => (r ? r.fotos_reparo || [] : Array.isArray(peca.fotos_reparo) ? peca.fotos_reparo : []))
+  const [novasReparo, setNovasReparo] = useState([])
+  const addFotosReparo = (arqs) => { setMudou(true); setNovasReparo((l) => [...l, ...arqs.map((a) => ({ arquivo: a, previa: URL.createObjectURL(a) }))]) }
   const [ultimaCom, setUltimaCom] = useState(r?.ultimaCom || paraCampo(peca.ultima_comunicacao))
   // Sem data na peça: busca a última comunicação da base do Sitallcom.
   useEffect(() => { if (!peca.ultima_comunicacao) comunicacoes([peca.serial]).then((m) => m[peca.serial] && setUltimaCom((c) => c || paraCampo(m[peca.serial]))) }, [peca.id])
@@ -104,17 +108,17 @@ function FormAnalise({ peca, onClose, onConcluida }) {
   const todosDefeitos = [...defeitos, ...(outro.trim() ? [outro.trim()] : [])]
   // A garantia (coberta ou não) é decidida pelo Suporte na tratativa; aqui só a causa.
   const escolherCausa = (c) => { setMudou(true); setCausa(c) }
-  const rascunho = () => ({ defeitos, outro, testes, testes_em: testesEm, pendencia: pendencia.trim(), causa, fotos: manter, parecer, ultimaCom, reparado, reparoTxt })
+  const rascunho = () => ({ defeitos, outro, testes, testes_em: testesEm, pendencia: pendencia.trim(), causa, fotos: manter, fotos_reparo: manterReparo, parecer, ultimaCom, reparado, reparoTxt })
   // concluiu = a peça ficou com resultado (boa/defeito/reparada): a tela confere se falta só o laudo
   const executar = async (f, concluiu = false) => {
     setSalvando(true); setErro('')
     try { await f(); recarregar(); onClose(); if (concluiu) onConcluida?.(peca) } catch (e) { setErro(e.message); setSalvando(false) }
   }
-  const guardarDepois = () => executar(() => salvarRascunhoAnalise(user, peca, rascunho(), novas.map((n) => n.arquivo)))
+  const guardarDepois = () => executar(() => salvarRascunhoAnalise(user, peca, rascunho(), novas.map((n) => n.arquivo), novasReparo.map((n) => n.arquivo)))
   // Fechar a ficha (✕, Esc ou clique fora) não perde o que foi feito: a peça fica "em andamento".
   const fechar = () => {
     if (salvando) return
-    if (emAberto && !soVer && (mudou || novas.length)) return guardarDepois()
+    if (emAberto && !soVer && (mudou || novas.length || novasReparo.length)) return guardarDepois()
     onClose()
   }
 
@@ -164,11 +168,33 @@ function FormAnalise({ peca, onClose, onConcluida }) {
               <textarea rows={2} value={reparoTxt} onChange={(e) => mexeu(setReparoTxt)(e.target.value)} style={{ marginTop: 8 }}
                 placeholder="O que foi feito no reparo (vai no laudo). Ex.: botão substituído, testado e funcionando" aria-label="O que foi feito no reparo" />
               <div className="muted" style={{ fontSize: 12.5, marginTop: 4 }}>Marque acima o defeito que a peça tinha. No laudo ela sai com o defeito constatado e o reparo feito; na separação vai para o <b>estoque (reutilização)</b>.</div>
+              <AreaSoltar onArquivos={addFotosReparo} aceitar={(f) => f.type.startsWith('image/')} texto="📥 Arraste aqui as fotos do conserto">
+                <div style={{ fontWeight: 600, fontSize: 13.5, margin: '8px 0 6px' }}>Fotos do conserto ({manterReparo.length + novasReparo.length}) <span className="muted" style={{ fontWeight: 400 }}>· só no laudo interno, não vão ao cliente</span></div>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                  {manterReparo.map((f) => (
+                    <span key={f} style={{ position: 'relative', display: 'inline-block' }}>
+                      <Foto path={f} />
+                      <button type="button" className="btn peq" title="Tirar esta foto" style={{ position: 'absolute', top: -6, right: -6, padding: '0 6px' }}
+                        onClick={() => { setMudou(true); setManterReparo((l) => l.filter((x) => x !== f)) }}>✕</button>
+                    </span>
+                  ))}
+                  {novasReparo.map((n, i) => (
+                    <span key={n.previa} style={{ position: 'relative', display: 'inline-block' }}>
+                      <img className="foto-mini" src={n.previa} alt="foto do conserto" />
+                      <button type="button" className="btn peq" title="Tirar esta foto" style={{ position: 'absolute', top: -6, right: -6, padding: '0 6px' }}
+                        onClick={() => setNovasReparo((l) => l.filter((_, j) => j !== i))}>✕</button>
+                    </span>
+                  ))}
+                  <label className="btn peq" style={{ cursor: 'pointer' }}>📷 Fotos do conserto
+                    <input type="file" accept="image/*" multiple style={{ display: 'none' }} aria-label="Adicionar fotos do conserto" onChange={(e) => { addFotosReparo([...e.target.files]); e.target.value = '' }} />
+                  </label>
+                </div>
+              </AreaSoltar>
             </>}
           </div>
         )}
         <AreaSoltar onArquivos={addFotos} aceitar={(f) => f.type.startsWith('image/')} texto="📥 Arraste as fotos para cá (ou cole um print com Ctrl+V)">
-          <div style={{ fontWeight: 600, fontSize: 13.5, marginBottom: 6 }}>Fotos ({total})</div>
+          <div style={{ fontWeight: 600, fontSize: 13.5, marginBottom: 6 }}>Fotos da análise ({total}) <span className="muted" style={{ fontWeight: 400 }}>· vão no laudo do cliente</span></div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
             {manter.map((f) => (
               <span key={f} style={{ position: 'relative', display: 'inline-block' }}>
@@ -211,10 +237,10 @@ function FormAnalise({ peca, onClose, onConcluida }) {
           {!triagem && <button className={'btn ' + (reparado ? 'ok' : 'primario')} disabled={!todosDefeitos.length || (reparado && !reparoTxt.trim()) || salvando}
             title={!todosDefeitos.length ? 'Marque o defeito constatado' : reparado && !reparoTxt.trim() ? 'Descreva o que foi feito no reparo' : ''}
             onClick={() => executar(async () => {
-            const r2 = novas.length ? await salvarRascunhoAnalise(user, peca, rascunho(), novas.map((n) => n.arquivo)) : null
+            const r2 = novas.length || novasReparo.length ? await salvarRascunhoAnalise(user, peca, rascunho(), novas.map((n) => n.arquivo), novasReparo.map((n) => n.arquivo)) : null
             await registrarRuim(user, peca, { problema: todosDefeitos.join(' · '), defeitos: todosDefeitos, testes, causa,
               fotosManter: r2 ? r2.fotos : manter, fotosNovas: [], parecer, ultima_comunicacao: deCampo(ultimaCom),
-              reparo: reparado ? { descricao: reparoTxt } : null })
+              reparo: reparado ? { descricao: reparoTxt } : null, fotosReparo: r2 ? r2.fotos_reparo : manterReparo })
           }, emAberto)}>{salvando ? 'Salvando…' : reparado ? (emAberto ? '🔧 Concluir: reparada → estoque' : '🔧 Salvar reparada → estoque') : emAberto ? 'Concluir: peça com defeito' : 'Salvar peça com defeito'}</button>}
         </div>
         {emAberto && <div className="muted" style={{ fontSize: 12.5 }}>Se fechar a ficha sem concluir, o que foi feito fica salvo e a peça aparece como <b>em andamento</b> na lista.</div>}
