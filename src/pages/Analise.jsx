@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useApp } from '../contexto.jsx'
 import { AreaSoltar, Badge, Foto, Fotos, ListaAnexos, Modal, OrigemAtendimento, Reportado, abrirLaudo, mostrarLaudo, FotosPeca } from '../componentes.jsx'
 import { completarComunicacao, comunicacoes, concluirAnalise, concluirRecebimento, desfazerAnalise, enviarParaTecnico, iniciarAnalise, marcarBoas, marcarBoaComDados, registrarRuim, salvarDadosAnalise, salvarRascunhoAnalise } from '../lib/api.js'
@@ -201,6 +201,27 @@ function FormAnalise({ peca, onClose }) {
   )
 }
 
+// ---- Bipar a caixa (QR code da etiqueta) para começar a análise ----
+const RE_CAIXA = /\b(TRI|SC|DEV|AST|EST|REP|DESC)-\d{4}-\d{4}\b/i
+const SITUACAO_PECA = { Recebida: 'A verificar', Boa: 'Sem anomalia', Ruim: 'Com anomalia', Esperada: 'Não chegou' }
+
+// O leitor manda "Enter" a cada linha do QR (o do recebimento tem várias): junta o que chega em
+// sequência rápida e entrega o texto inteiro de uma vez.
+function useLeitorQr(aoLer) {
+  const buffer = useRef('')
+  const timer = useRef(null)
+  const [texto, setTexto] = useState('')
+  const aoTeclar = (e) => {
+    if (e.key !== 'Enter') return
+    e.preventDefault()
+    buffer.current += (buffer.current ? '\n' : '') + texto
+    setTexto('')
+    clearTimeout(timer.current)
+    timer.current = setTimeout(() => { const b = buffer.current.trim(); buffer.current = ''; if (b) aoLer(b) }, 300)
+  }
+  return { value: texto, onChange: (e) => setTexto(e.target.value), onKeyDown: aoTeclar }
+}
+
 export default function Analise() {
   const { user, dados, recarregar } = useApp()
   const triagem = ehTriagem(user)
@@ -304,9 +325,114 @@ export default function Analise() {
     setOcupado(false)
   }
 
+  // Caixa bipada: { pedidoId } quando abriu um pedido desta tela; { erro } quando não deu.
+  const [caixa, setCaixa] = useState(null)
+  const [verPecas, setVerPecas] = useState(false)
+  const campoCaixa = useRef(null)
+  const lotesTodos = [...dados.lotesSc, ...(dados.lotesTriagem || [])]
+  const caixaAberta = caixa?.pedidoId && sel?.id === caixa.pedidoId
+  const lerCaixa = (texto) => {
+    const m = texto.match(RE_CAIXA)
+    if (!m) {
+      // sem número de caixa: se já tem caixa aberta, trata como ID de peça e abre a análise dela
+      const id = normalizarId((texto.match(/\S*\d{6,}\S*/) || [''])[0].replace(/\D/g, ''))
+      if (!id) return setCaixa({ erro: 'Não reconheci esse código. Bipe o QR code da etiqueta da caixa.' })
+      if (!caixaAberta) return setCaixa({ erro: `${id}: bipe primeiro o QR code da caixa.` })
+      const p = pecas.find((x) => x.serial === id)
+      if (!p) {
+        const outra = dados.pecas.find((x) => x.serial === id)
+        const ped = outra && pedidoDe(outra.pedido_id)
+        return setCaixa({ ...caixa, aviso: { ok: false, txt: `${id} não é desta caixa${ped ? ` · está no pedido ${ped.numero}` : ''}.` } })
+      }
+      if (p.status === 'Esperada') return setCaixa({ ...caixa, aviso: { ok: false, txt: `${id} consta no pedido mas não chegou.` } })
+      if (p.status !== 'Recebida') return setCaixa({ ...caixa, aviso: { ok: false, txt: `${id} já foi analisada: ${SITUACAO_PECA[p.status] || p.status}.` } })
+      setCaixa({ ...caixa, aviso: { ok: true, txt: `${id}: análise aberta.` } })
+      setRuim(p)
+      return
+    }
+    const num = m[0].toUpperCase()
+    const tipo = num.split('-')[0]
+    if (['EST', 'REP', 'DESC'].includes(tipo)) return setCaixa({ erro: `${num} é uma caixa da destinação (já analisada). Use as telas Destinação da triagem ou Consultar caixa.` })
+    let ped = dados.pedidos.find((p) => String(p.numero).toUpperCase() === num)
+    if (!ped) {
+      const lote = lotesTodos.find((l) => String(l.numero).toUpperCase() === num)
+      if (lote) {
+        ped = dados.pedidos.find((p) => p.id === lote.pedido_id || (lote.pedido_numero && p.numero === lote.pedido_numero))
+        if (!ped) {
+          const tri = lote.recebimento_via === 'Triagem em lotes'
+          if (lote.status === 'Cancelado') return setCaixa({ erro: `${num}: este lote foi cancelado.` })
+          return setCaixa({ erro: tri
+            ? `${num}: a tratativa desta caixa ainda não foi iniciada (situação: ${lote.status}). Inicie em Triagem em lotes.`
+            : `${num}: este lote ainda está com o Suporte (situação: ${lote.status}), não virou pedido.` })
+        }
+      }
+    }
+    if (!ped) return setCaixa({ erro: `${num} não foi encontrado no sistema.` })
+    if (!emAnalise.some((p) => p.id === ped.id)) return setCaixa({ erro: `${ped.numero} não está na análise agora: ${ETAPA[ped.status] || ped.status}.` })
+    escolher(ped.id)
+    setVerPecas(false)
+    setCaixa({ pedidoId: ped.id, numeroLido: num })
+  }
+  const leitorCaixa = useLeitorQr(lerCaixa)
+  const proxima = aAnalisar.find((p) => p.analise_rascunho) || aAnalisar[0]
+
   return (
     <>
     <QuadroLab compacto onAbrir={(p) => emAnalise.some((x) => x.id === p.id) && escolher(p.id)} />
+    <div className="card" style={{ borderLeft: '4px solid var(--navy)' }}>
+      <label className="campo" style={{ fontSize: 15, marginBottom: 0 }}><b>📷 Bipar caixa</b>
+        <input ref={campoCaixa} className="bip-input" {...leitorCaixa} aria-label="Bipar o QR code da caixa"
+          placeholder={caixaAberta ? 'Bipe o ID de uma peça para abrir a análise, ou outra caixa…' : 'Bipe o QR code da etiqueta da caixa…'} />
+      </label>
+      {caixa?.erro && <div className="alerta bad" style={{ marginTop: 10 }}><div>{caixa.erro}</div></div>}
+      {caixaAberta && (() => {
+        const boas = pecas.filter((p) => p.status === 'Boa').length, ruins = pecas.filter((p) => p.status === 'Ruim').length
+        const pronta = !aAnalisar.length && !naTecnica.length
+        return (
+          <div style={{ marginTop: 12 }}>
+            <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, flexWrap: 'wrap' }}>
+              <span className="mono" style={{ fontSize: 26, fontWeight: 800 }}>{sel.numero}</span>
+              <span style={{ fontSize: 16 }}>{sel.cliente}</span>
+              {sel.origem && <span className="chip">{sel.origem}</span>}
+              <Badge s={sel.status} />
+            </div>
+            <div className="chips" style={{ margin: '10px 0' }}>
+              <span className="chip">Peças na caixa<b>{pecas.filter((p) => p.status !== 'Esperada').length}</b></span>
+              <span className="chip" style={aAnalisar.length ? { background: 'var(--warn-bg)' } : undefined}>A verificar<b>{aAnalisar.length}</b></span>
+              {naTecnica.length > 0 && <span className="chip" style={{ background: 'var(--info-bg)' }}>🔧 Análise técnica<b>{naTecnica.length}</b></span>}
+              <span className="chip">Sem anomalia<b>{boas}</b></span>
+              <span className="chip">Com anomalia<b>{ruins}</b></span>
+              {naoChegaram.length > 0 && <span className="chip">Não chegaram<b>{naoChegaram.length}</b></span>}
+              {totaisPorModelo(pecas.filter((p) => p.status !== 'Esperada')).map(([m, n]) => <span key={m} className="chip">{m}<b>{n}</b></span>)}
+            </div>
+            <div className="acoes" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              {naoIniciada && <button className="btn primario" disabled={ocupado} onClick={iniciar}>▶ Iniciar análise</button>}
+              {proxima && <button className={'btn' + (naoIniciada ? '' : ' primario')} onClick={() => setRuim(proxima)}>
+                {proxima.analise_rascunho ? '▶ Continuar' : '🔬 Analisar'} a próxima peça · <span className="mono">{proxima.serial}</span></button>}
+              {aAnalisar.length > 0 && <button className="btn" onClick={() => document.querySelector('.card-verificar')?.scrollIntoView({ behavior: 'smooth' })}>✓ Marcar várias sem anomalia ↓</button>}
+              {pronta && validador && <button className="btn ok" disabled={ocupado} onClick={concluir}>✓ Validação final: concluir e gerar laudo</button>}
+              {pronta && !validador && <span className="muted" style={{ alignSelf: 'center' }}>Tudo verificado nesta caixa: falta a validação final do técnico.</span>}
+              <button className="btn" onClick={() => setVerPecas((v) => !v)}>{verPecas ? 'Esconder as peças' : `Ver as peças da caixa`}</button>
+            </div>
+            {caixa.aviso && <div className={'alerta ' + (caixa.aviso.ok ? 'ok' : 'bad')} style={{ marginTop: 10 }}><div>{caixa.aviso.txt}</div></div>}
+            {!caixa.aviso && aAnalisar.length > 0 && <div className="muted" style={{ marginTop: 8, fontSize: 13 }}>Dica: bipe o ID de uma peça no campo acima para abrir a análise dela direto.</div>}
+            {verPecas && (
+              <div className="tabela-rolagem" style={{ maxHeight: '45vh', marginTop: 10 }}>
+                <table>
+                  <thead><tr><th>#</th><th>ID</th><th>Modelo</th><th>Situação</th><th></th></tr></thead>
+                  <tbody>{pecas.map((p, i) => (
+                    <tr key={p.id}>
+                      <td>{i + 1}</td><td className="mono" style={{ fontWeight: 700 }}>{p.serial}</td><td>{p.modelo || '—'}</td>
+                      <td>{naAnaliseTecnica(p) ? '🔧 Análise técnica' : p.analise_rascunho && p.status === 'Recebida' ? '⏸ Em andamento' : (SITUACAO_PECA[p.status] || p.status)}</td>
+                      <td className="num">{p.status === 'Recebida' && !naAnaliseTecnica(p) && <button className="btn peq" onClick={() => setRuim(p)}>{p.analise_rascunho ? '▶ Continuar' : 'Analisar…'}</button>}</td>
+                    </tr>))}</tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )
+      })()}
+    </div>
     <div className="grid" style={{ gridTemplateColumns: 'minmax(240px, 1fr) minmax(0, 3fr)', alignItems: 'start' }}>
       <div className="card" style={{ padding: 12 }}>
         <h2 style={{ padding: '4px 6px 8px' }}>Pedidos para análise</h2>
@@ -442,7 +568,7 @@ export default function Analise() {
           </div>
           )}
 
-          <div className="card">
+          <div className="card card-verificar">
             <div className="linha-titulo">
               <h2>{triagem ? 'Triagem: peças a verificar' : 'Triagem: peças ainda não verificadas'} <small>· {termo ? `${aAnalisarVis.length} de ${aAnalisar.length} (filtrando por ${termo})` : aAnalisar.length}</small></h2>
               <div className="dir">
