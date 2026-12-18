@@ -11,6 +11,7 @@ import PainelTV from './pages/PainelTV.jsx'
 import Bipagem from './pages/Bipagem.jsx'
 import Analise from './pages/Analise.jsx'
 import QuadroSetor from './pages/QuadroSetor.jsx'
+import { ETAPAS, DIAS_ALERTA, diasDesde, etapasDoSetor } from './pages/QuadroLab.jsx'
 import Suntech from './pages/Suntech.jsx'
 import PedidosLab from './pages/PedidosLab.jsx'
 import Separacao from './pages/Separacao.jsx'
@@ -54,17 +55,21 @@ function AvisoNovaVersao() {
   )
 }
 
+// Quadro do setor: uma tela por etapa (A caminho, No recebimento, Na fila, Triagem, Análise técnica, Falta o laudo)
+const PERFIS_QUADRO = ['laboratorio', 'tecnico', 'gestao', 'suporte', 'recebimento']
+const TELAS_ETAPA = Object.fromEntries(ETAPAS.map((e) => [e.id, (props) => <QuadroSetor {...props} etapaFixa={e.id} />]))
 const ABAS = [
   { id: 'atendimentos', icone: '💬', grupo: 'Atendimento', dica: 'registre cada contato do cliente (ticket) e acompanhe até resolver ou virar pedido', nome: 'Atendimentos', perfis: ['suporte', 'gestao'], C: Atendimentos },
   { id: 'abrir', icone: '➕', grupo: 'Atendimento', dica: 'abra um pedido de devolução (DEV) ou assistência (AST) com os IDs', nome: 'Abrir pedido', perfis: ['suporte', 'gestao'], C: AbrirPedido },
   { id: 'suporte', icone: '📋', grupo: 'Atendimento', dica: 'acompanhe os pedidos, o que está com o laboratório e o que precisa da sua decisão', nome: 'Painel do Suporte', perfis: ['suporte', 'gestao'], C: PainelSuporte },
   { id: 'pendentes-destino', icone: '🧭', grupo: 'Atendimento', dica: 'tudo que espera o Suporte definir o destino: sem pedido, sem conhecimento e tratativas', nome: 'Pendentes de destinação', perfis: ['suporte', 'gestao'], C: PendentesDestino },
+  { id: 'quadro-setor', icone: '📊', grupo: 'Quadro do setor', dica: 'todas as etapas de uma vez: quantas campanhas e peças em cada uma', nome: 'Visão geral', perfis: PERFIS_QUADRO, C: QuadroSetor, quadro: true },
+  ...ETAPAS.map((e) => ({ id: 'quadro-' + e.id, icone: e.icone, grupo: 'Quadro do setor', dica: e.dica, nome: e.titulo, perfis: PERFIS_QUADRO, C: TELAS_ETAPA[e.id], quadro: true, etapa: e.id })),
   { id: 'bipagem', icone: '📦', grupo: 'Recebimento', dica: 'bipe os IDs que chegaram', nome: 'Bipagem e recebimento', perfis: ['laboratorio', 'gestao', 'recebimento'], C: Bipagem },
   { id: 'triagem-lotes', icone: '🏷', grupo: 'Recebimento', dica: 'bipe as peças misturadas: o sistema separa por modelo em caixas de 30, com número e etiqueta (caixa + IDs)', nome: 'Triagem em lotes', perfis: ['laboratorio', 'gestao', 'tecnico'], C: TriagemLotes },
   { id: 'recebimento', icone: '🚚', grupo: 'Recebimento', dica: 'avise o laboratório que chegaram equipamentos', nome: 'Avisos de chegada', perfis: ['recebimento', 'gestao'], C: Recebimento },
   { id: 'pendencias', icone: '⏳', grupo: 'Retornos de assistência', dica: 'IDs trocados em assistência que o cliente ainda não devolveu', nome: 'Pendências de retorno', perfis: ['suporte', 'laboratorio', 'gestao'], C: Pendencias },
   { id: 'javoltaram', icone: '✅', grupo: 'Retornos de assistência', dica: 'IDs de assistência que já voltaram', nome: 'Retornos concluídos', perfis: ['suporte', 'laboratorio', 'gestao'], C: JaVoltaram },
-  { id: 'quadro-setor', icone: '📊', grupo: 'Laboratório', dica: 'onde está cada campanha: a caminho, no recebimento, na fila, na triagem, com o técnico ou faltando o laudo', nome: 'Quadro do setor', perfis: ['laboratorio', 'tecnico', 'gestao', 'suporte', 'recebimento'], C: QuadroSetor },
   { id: 'analise', icone: '🔬', grupo: 'Laboratório', dica: 'analise as peças recebidas e gere o laudo', nome: 'Análise e baixa', perfis: ['laboratorio', 'gestao', 'tecnico'], C: Analise },
   { id: 'destinacao', icone: '🏁', grupo: 'Laboratório', dica: 'dê o destino final às peças depois da decisão do Suporte', nome: 'Destinação final', perfis: ['laboratorio', 'gestao'], C: Destinacao },
   { id: 'consulta-caixa', icone: '🔎', grupo: 'Laboratório', dica: 'bipe o QR code da etiqueta e veja as peças que ainda estão na caixa; bipe as peças para conferir', nome: 'Consultar caixa', perfis: ['laboratorio', 'tecnico', 'gestao'], C: ConsultaCaixa },
@@ -181,10 +186,11 @@ function Casca() {
   const [menuAberto, setMenuAberto] = useState(false)
   const permitidas = ABAS.filter((a) => a.perfis.includes(user.perfil))
   const [hash, irPara] = useHash()
-  const aba = permitidas.find((a) => a.id === hash) || permitidas[0]
+  const inicial = permitidas.find((a) => !a.quadro) || permitidas[0]
+  const aba = permitidas.find((a) => a.id === hash) || inicial
 
   if (!dados) return <div className="vazio">Carregando…</div>
-  if (aba.id === 'tv') return <PainelTV sair={() => irPara(permitidas[0].id)} />
+  if (aba.id === 'tv') return <PainelTV sair={() => irPara(inicial.id)} />
 
   const alertasSuporte = dados.semConhecimento.filter((s) => s.status === 'Aberto').length +
     dados.lotesSc.filter((l) => l.status === 'Aguardando Suporte').length +
@@ -199,6 +205,8 @@ function Casca() {
   const paraRetirar = (dados.chegadas || []).filter((c) => c.status === 'Aguardando retirada').length
   const atdNaFila = dados.atendimentos.filter((a) => a.status === 'Aberto').length
   const atdParados = dados.atendimentos.filter((a) => atdParado(a)).length
+  const porEtapa = permitidas.some((a) => a.quadro) ? etapasDoSetor(dados) : null
+  const atrasadas = (id) => id !== 'caminho' && porEtapa[id].some((x) => diasDesde(x.desde) >= DIAS_ALERTA)
   const C = aba.C
   const grupos = [...new Set(permitidas.map((a) => a.grupo))]
   const hoje = new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' })
@@ -219,6 +227,7 @@ function Casca() {
               {permitidas.filter((a) => a.grupo === g).map((a) => (
                 <button key={a.id} className={a.id === aba.id ? 'ativa' : ''} onClick={() => ir(a.id)} title={a.dica} aria-label={a.nome} aria-current={a.id === aba.id ? 'page' : undefined}>
                   <span className="ico">{a.icone}</span><span className="nome">{a.nome}</span>
+                  {a.etapa && porEtapa?.[a.etapa].length > 0 && <span className={'badge ' + (atrasadas(a.etapa) ? 'b-bad' : 'b-info')} title={atrasadas(a.etapa) ? 'campanhas · alguma parada há 3 dias ou mais' : 'campanhas nesta etapa'}>{porEtapa[a.etapa].length}</span>}
                   {a.id === 'suporte' && alertasSuporte > 0 && <span className="badge b-bad">{alertasSuporte}</span>}
                   {a.id === 'atendimentos' && atdParados > 0 && <span className="badge b-bad" title="Atendimentos parados há mais de 24 h">{atdParados}</span>}
                   {a.id === 'atendimentos' && !atdParados && atdNaFila > 0 && <span className="badge b-info" title="Atendimentos na fila (ainda não atendidos)">{atdNaFila}</span>}

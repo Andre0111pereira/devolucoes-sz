@@ -382,3 +382,9 @@ mark.achado { background: #fde68a; color: inherit; border-radius: 3px; padding: 
 .quadro-ids { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); }
 .quadro-id { display: inline-flex; flex-direction: column; background: var(--bg-2); border: 1px solid var(--line); border-radius: 8px; padding: 4px 9px; line-height: 1.25; }
 .quadro-id span { font-size: 11.5px; color: var(--muted); }
+.quadro-etapa-topo { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+.quadro-etapa-num { background: var(--bg-2); border: 1px solid var(--line); border-radius: 12px; padding: 8px 14px; display: flex; flex-direction: column; min-width: 110px; }
+.quadro-etapa-num b { font-size: 30px; line-height: 1.05; color: var(--cor); }
+.quadro-etapa-num span { font-size: 12.5px; color: var(--muted); }
+.quadro-etapa-num.alerta b { color: var(--bad); }
+:root[data-tema="escuro"] .quadro-etapa-num b { filter: brightness(1.45); }
