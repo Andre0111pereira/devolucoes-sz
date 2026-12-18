@@ -510,7 +510,7 @@ export default function Analise() {
             <div style={{ fontSize: 12.5, marginTop: 2 }}>{p.status === 'Em análise'
               ? <span style={{ color: 'var(--ok, #1a7f45)' }}>🔬 em análise{p.analise_iniciada_em ? ` desde ${fmtDataHora(p.analise_iniciada_em)}` : ''}</span>
               : <span className="muted">⏳ na fila · análise não iniciada</span>}</div>
-            {qtdTecnica(p.id) > 0 && <div style={{ fontSize: 12.5, marginTop: 2, color: 'var(--navy)', fontWeight: 700 }}>🔧 {qtdTecnica(p.id)} na análise técnica</div>}
+            {qtdTecnica(p.id) > 0 && <div style={{ fontSize: 12.5, marginTop: 2, color: 'var(--navy-txt)', fontWeight: 700 }}>🔧 {qtdTecnica(p.id)} na análise técnica</div>}
             {(() => { const ps = dados.pecas.filter((x) => x.pedido_id === p.id && x.status !== 'Esperada'); return ps.length > 0 && ps.every((x) => x.status === 'Boa' || x.status === 'Ruim') })() &&
               <div style={{ fontSize: 12.5, marginTop: 2, color: 'var(--ok)', fontWeight: 700 }}>📄 tudo analisado · falta o laudo</div>}
           </div>

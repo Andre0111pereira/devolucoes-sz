@@ -234,7 +234,7 @@ export default function TriagemLotes() {
                 </div>
                 <div style={{ fontSize: 16, fontWeight: 700 }}>{cx.modelo}{cx.lote.chip ? <span className="badge b-navy" style={{ marginLeft: 6 }}>{cx.lote.chip}</span> : ''}</div>
                 <div style={{ margin: '4px 0' }}><BotoesChip lote={cx.lote} />{!cx.lote.chip && <div className="muted" style={{ fontSize: 11.5, marginTop: 2 }}>Marque o chip antes de fechar: sai na etiqueta.</div>}</div>
-                <div style={{ fontSize: 30, fontWeight: 800, color: 'var(--navy)', lineHeight: 1.1 }}>{cx.pecas.length}<span style={{ fontSize: 16 }}> / {TAM_LOTE_TRIAGEM}</span></div>
+                <div style={{ fontSize: 30, fontWeight: 800, color: 'var(--navy-txt)', lineHeight: 1.1 }}>{cx.pecas.length}<span style={{ fontSize: 16 }}> / {TAM_LOTE_TRIAGEM}</span></div>
                 <div className="barra-sep" style={{ margin: '6px 0' }}><div style={{ width: `${Math.round((cx.pecas.length / TAM_LOTE_TRIAGEM) * 100)}%`, background: 'var(--navy)' }} /></div>
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                   <button className={'btn peq' + (fixo?.loteId === cx.lote.id ? ' laranja' : '')} disabled={!cx.pecas.length} onClick={() => alternarFixo(cx)}

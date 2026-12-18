@@ -58,7 +58,7 @@ function GerarPedido({ lote, pecas, onFeito }) {
   const [erro, setErro] = useState('')
   const [salvando, setSalvando] = useState(false)
   return (
-    <div className="card" style={{ background: '#fafbfd' }}>
+    <div className="card" style={{ background: 'var(--bg-2)' }}>
       <h3 style={{ fontSize: 16, marginBottom: 10 }}>Gerar pedido com as {pecas.length} peça(s)</h3>
       <div className="grid" style={{ gap: 12 }}>
         <div className="form-linha">
@@ -131,7 +131,7 @@ export function DetalheLoteSc({ lote, onClose }) {
       )}
       {podeDecidir && modo === 'gerar' && <GerarPedido lote={atual} pecas={pecas} onFeito={(p) => { setFeito(p); setModo(null) }} />}
       {podeDecidir && modo === 'encerrar' && (
-        <div className="card" style={{ background: '#fafbfd' }}>
+        <div className="card" style={{ background: 'var(--bg-2)' }}>
           <label className="campo">Destino definido
             <input type="text" value={destino} onChange={(e) => setDestino(e.target.value)} placeholder="Ex.: devolvido ao cliente, enviado para outro setor…" autoFocus />
           </label>

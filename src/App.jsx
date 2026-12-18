@@ -233,6 +233,7 @@ function Casca() {
           <span className="avatar">{(user.nome || '?').trim().charAt(0).toUpperCase()}</span>
           <div className="quem"><b>{user.nome}</b><span>{papel}</span></div>
           <div className="acoes-usuario">
+            <BotaoTema />
             {backend.trocarSenha && <button onClick={() => setTrocandoSenha(true)} title="Trocar senha">Trocar senha</button>}
             <button onClick={() => backend.logout()}>Sair</button>
           </div>
@@ -287,4 +288,17 @@ export default function App() {
       <Dialogos />
     </>
   )
+}
+
+// Alterna entre tela clara e escura (fica salvo neste computador).
+function BotaoTema() {
+  const [escuro, setEscuro] = React.useState(() => document.documentElement.dataset.tema === 'escuro')
+  const trocar = () => {
+    const novo = !escuro
+    setEscuro(novo)
+    if (novo) document.documentElement.dataset.tema = 'escuro'
+    else delete document.documentElement.dataset.tema
+    try { localStorage.setItem('sz_tema', novo ? 'escuro' : 'claro') } catch {}
+  }
+  return <button onClick={trocar} title={escuro ? 'Voltar para a tela clara' : 'Usar a tela escura'}>{escuro ? '☀️ Clara' : '🌙 Escura'}</button>
 }

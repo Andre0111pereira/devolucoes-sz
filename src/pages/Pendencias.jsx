@@ -279,7 +279,7 @@ export default function Pendencias() {
           </div>
         )}
         {podeEncerrar && faltando.length > 0 && (
-          <div className="card" style={{ marginTop: 12, padding: '10px 14px', background: selecionadas.length ? '#fff7ef' : '#fafbfd' }}>
+          <div className="card" style={{ marginTop: 12, padding: '10px 14px', background: selecionadas.length ? 'var(--destaque-bg)' : 'var(--bg-2)' }}>
             <div className="chips" style={{ alignItems: 'center' }}>
               <span><b style={{ fontSize: 18 }}>{selecionadas.length}</b> ID(s) marcado(s)</span>
               {porClienteSel.length > 1 && <span className="muted" style={{ fontSize: 13 }}>{porClienteSel.map(([c, n]) => `${c}: ${n}`).join(' · ')}</span>}

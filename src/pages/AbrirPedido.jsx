@@ -136,7 +136,7 @@ export default function AbrirPedido({ irPara }) {
             <input type="text" list="lista-clientes" value={cliente} onChange={(e) => setCliente(e.target.value)} placeholder="Nome do cliente" />
             <datalist id="lista-clientes">{dados.clientes.map((c) => <option key={c.id} value={c.nome} />)}</datalist>
           </label>
-          <div className="card" style={{ padding: '10px 12px', background: idsNaChegada ? 'var(--warn-bg)' : '#fafbfd' }}>
+          <div className="card" style={{ padding: '10px 12px', background: idsNaChegada ? 'var(--warn-bg)' : 'var(--bg-2)' }}>
             <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', cursor: 'pointer', fontSize: 14.5 }}>
               <input type="checkbox" checked={idsNaChegada} onChange={(e) => setIdsNaChegada(e.target.checked)} style={{ marginTop: 3 }} />
               <span><b>O cliente não sabe os IDs</b><span className="muted"> · o laboratório identifica as peças quando a caixa chegar</span></span>

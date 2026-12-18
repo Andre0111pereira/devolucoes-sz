@@ -350,7 +350,7 @@ function DadosAtendimento({ pedido }) {
   const linha = (rot, val) => (val ? <div><span className="muted">{rot}:</span> {val}</div> : null)
   const anexos = pedido.anexos || []
   return (
-    <div className="card" style={{ padding: '12px 14px', marginBottom: 12, background: '#fafbfd' }}>
+    <div className="card" style={{ padding: '12px 14px', marginBottom: 12, background: 'var(--bg-2)' }}>
       <div className="linha-titulo" style={{ marginBottom: 6 }}>
         <b>Dados do atendimento</b>
         {pedido.envio_forma && <span className="badge b-info">{pedido.envio_forma}</span>}

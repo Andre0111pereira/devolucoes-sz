@@ -58,7 +58,7 @@ function Historico({ itens }) {
       <div className={'alerta ' + (n >= 2 ? 'bad' : 'warn')}>
         <b>Peça reincidente:</b>&nbsp;já voltou {n} vez(es) antes.{n >= 2 && ' Avalie o descarte.'}
       </div>
-      <table style={{ marginTop: 6, background: '#fff', borderRadius: 8 }}>
+      <table style={{ marginTop: 6, background: 'var(--card)', borderRadius: 8 }}>
         <thead><tr><th>Quando</th><th>Origem</th><th>Cliente</th><th>Resultado</th><th>Problema / destino</th></tr></thead>
         <tbody>{itens.map((h, i) => (
           <tr key={i}><td>{fmtData(h.data)}</td><td className="mono">{h.origem}</td><td>{h.cliente || '—'}</td><td><Badge s={h.status} /></td><td>{h.problema || '—'}</td></tr>
@@ -258,7 +258,7 @@ export default function Bipagem({ irPara }) {
           <div className="card" style={{ borderLeft: '4px solid var(--warn, #f0a020)' }}>
             <h2 style={{ marginBottom: 10 }}>Instruções do Suporte <small>· peças sem conhecimento</small></h2>
             {decisoes.map((d) => (
-              <div key={d.id} className="alerta warn" style={{ background: '#fff' }}>
+              <div key={d.id} className="alerta warn" style={{ background: 'var(--card)' }}>
                 <div><b className="mono">{d.serial}</b> ({d.modelo}){d.cliente && <> · {d.cliente}</>} ·{' '}
                   {d.pedido_id ? <b>Analisar no pedido <span className="mono">{d.pedido_numero}</span></b> : <b>{d.destino}</b>}
                   <div className="muted" style={{ fontSize: 13 }}>
@@ -362,7 +362,7 @@ export default function Bipagem({ irPara }) {
               <h3>? <span className="mono">{res.serial}</span> não está em nenhum pedido com IDs informados</h3>
               <div style={{ marginBottom: 10 }}>Há pedido(s) aguardando identificação de IDs ou recebimento(s) sem pedido em andamento. Esta peça é de qual?</div>
               {res.pedidosSemIds.map((p) => (
-                <div key={p.id} className="alerta info" style={{ background: '#fff' }}>
+                <div key={p.id} className="alerta info" style={{ background: 'var(--card)' }}>
                   <div><b className="mono">{p.numero}</b> · <b>{p.cliente}</b> · aberto em {fmtData(p.criado_em)}
                     {p.qtd_estimada ? ` · estimado ~${p.qtd_estimada}` : ''} · {p.qtd_recebida} já bipada(s)
                     {p.problema_reportado && <div className="muted" style={{ fontSize: 13 }}>Cliente reportou: {p.problema_reportado}</div>}</div>
@@ -370,7 +370,7 @@ export default function Bipagem({ irPara }) {
                 </div>
               ))}
               {res.lotes?.map((l) => (
-                <div key={l.id} className="alerta info" style={{ background: '#fff' }}>
+                <div key={l.id} className="alerta info" style={{ background: 'var(--card)' }}>
                   <div><b className="mono">{l.numero}</b> · recebimento sem pedido · <b>{l.cliente || 'cliente não identificado'}</b> · chegada {fmtData(l.data_chegada)}</div>
                   <div className="acoes"><button className="btn primario peq" disabled={ocupado} onClick={() => acao(() => incluirNoLoteSc(user, res.serial, l.id))}>Incluir neste recebimento</button></div>
                 </div>

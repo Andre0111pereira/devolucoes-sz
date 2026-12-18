@@ -144,7 +144,7 @@ export function DetalheAtendimento({ atendimento, onClose, irPara }) {
       <h3 style={{ margin: '4px 0 6px' }}>{atd.assunto}</h3>
       {atd.descricao && <div className="alerta info" style={{ marginBottom: 10, whiteSpace: 'pre-wrap' }}><div>{atd.descricao}</div></div>}
 
-      <div className="card" style={{ padding: '10px 14px', marginBottom: 12, background: '#fafbfd' }}>
+      <div className="card" style={{ padding: '10px 14px', marginBottom: 12, background: 'var(--bg-2)' }}>
         <div className="linha-titulo" style={{ marginBottom: 4 }}>
           <b>Contato</b>
           {podeEditar && <div className="dir"><button className="btn peq" onClick={() => setEditando({ ...atd })}>✏️ Editar</button></div>}

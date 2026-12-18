@@ -114,7 +114,7 @@ export default function Recebimento() {
         <div className="card">
           <h2 style={{ marginBottom: 10 }}>Aguardando retirada <small>· pelo Laboratório</small></h2>
           {!abertas.length ? <div className="vazio">Nada aguardando retirada.</div> : abertas.map((c) => (
-            <div key={c.id} className="alerta info" style={{ background: '#fff' }}>
+            <div key={c.id} className="alerta info" style={{ background: 'var(--card)' }}>
               <div>
                 <b className="mono">{c.pedido_numero || 'Sem pedido'}</b> · {c.cliente || 'cliente não identificado'} · <b>{c.qtd || '?'} equipamento(s)</b>
                 {c.via === 'bipagem' && <span className="badge b-ok" style={{ marginLeft: 6 }}>IDs bipados</span>}
@@ -166,7 +166,7 @@ export function ParaRetirar({ chegadas, onBipar, onRetirei }) {
     <div className="card" style={{ borderLeft: '4px solid var(--accent)' }}>
       <h2 style={{ marginBottom: 10 }}>📦 No recebimento <small>· disponível para retirada ({chegadas.length})</small></h2>
       {chegadas.map((c) => (
-        <div key={c.id} className="alerta info" style={{ background: '#fff' }}>
+        <div key={c.id} className="alerta info" style={{ background: 'var(--card)' }}>
           <div>
             <b className="mono">{c.pedido_numero || 'Sem pedido'}</b> · {c.cliente || 'cliente não identificado'} · <b>{c.qtd || '?'} equipamento(s)</b>
             {c.via === 'bipagem' && <span className="badge b-ok" style={{ marginLeft: 6 }}>IDs já bipados no recebimento</span>}
