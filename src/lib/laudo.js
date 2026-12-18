@@ -1,6 +1,6 @@
 // Gera o laudo técnico em PDF com o logotipo da Santos e Zanon.
 import { jsPDF } from 'jspdf'
-import { fmtData, fmtDataHora } from './regras.js'
+import { fmtData, fmtDataHora, nomeTratativa } from './regras.js'
 
 const AZUL = [22, 38, 84]
 
@@ -161,7 +161,7 @@ export async function gerarLaudoPdf({ pedido, pecas, fotos = {}, fotosReparo = {
       ...(!boa && p.reparo_resultado === 'Salvou' ? [['REPARO NO LABORATÓRIO', `Reparado${p.reparo_descricao ? `: ${semPonto(p.reparo_descricao)}` : ''}. Apto para uso após o reparo.`, 'bold', VERDE]] : []),
       ['ÚLTIMA COMUNICAÇÃO', p.ultima_comunicacao ? fmtDataHora(p.ultima_comunicacao) : 'Não informada', 'normal', TEXTO],
       ...(interno ? [
-        ['DECISÃO DO SUPORTE', p.tratativa || 'Aguardando a tratativa com o cliente', 'normal', TEXTO],
+        ['DECISÃO DO SUPORTE', nomeTratativa(p.tratativa) || 'Aguardando a tratativa com o cliente', 'normal', TEXTO],
         ['DESTINO FINAL', [p.destino_final || p.destinacao, p.deposito ? `depósito ${p.deposito}` : ''].filter(Boolean).join(' · ') || 'Ainda não definido', 'normal', TEXTO],
       ] : []),
     ].map(([rot, val, peso, cor]) => {

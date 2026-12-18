@@ -3,7 +3,7 @@ import { useApp } from '../contexto.jsx'
 import { Badge, DetalhePedido, DiasParado, Modal, Telefone, abrirLaudo, mostrarLaudo, saudacao } from '../componentes.jsx'
 import { ACOES_SC, gerarLaudo, pendenciaDoSerial, registrarTratativa, resolverSemConhecimento, salvarGarantias } from '../lib/api.js'
 import { BadgeLote, DetalheLoteSc, resumoTotais } from './LotesSc.jsx'
-import { ETAPA, STATUS, TRATATIVAS, aguardandoIds, analiseFechada, diasParado, fmtData, fmtDataHora, textoEsperada, normalizarId } from '../lib/regras.js'
+import { nomeTratativa, ETAPA, STATUS, TRATATIVAS, aguardandoIds, analiseFechada, diasParado, fmtData, fmtDataHora, textoEsperada, normalizarId } from '../lib/regras.js'
 import { avisar } from '../lib/dialogos.js'
 import QuadroLab from './QuadroLab.jsx'
 import { ResumoAtendimentos } from './Atendimentos.jsx'
@@ -78,7 +78,7 @@ export function ResolverSC({ reg, onClose }) {
 export function Tratativa({ pedido, onClose }) {
   const { user, dados, recarregar } = useApp()
   const pecas = dados.pecas.filter((x) => x.pedido_id === pedido.id && (x.status === 'Boa' || x.status === 'Ruim')).sort((a, b) => a.serial.localeCompare(b.serial))
-  const [dec, setDec] = useState(() => Object.fromEntries(pecas.map((x) => [x.id, x.tratativa || ''])))
+  const [dec, setDec] = useState(() => Object.fromEntries(pecas.map((x) => [x.id, nomeTratativa(x.tratativa)])))
   const [obs, setObs] = useState(pedido.tratativa_obs || '')
   const [salvando, setSalvando] = useState(false)
   // Garantia das peças com defeito: decisão do Suporte. Sem decisão gravada, já vem a sugestão
@@ -141,7 +141,7 @@ export function Tratativa({ pedido, onClose }) {
         </table>
       </div>
       <label className="campo" style={{ marginTop: 12 }}>Observação da tratativa {temOutro ? '(obrigatória quando a decisão é "Outro")' : '(opcional)'}
-        <textarea rows={2} value={obs} onChange={(e) => setObs(e.target.value)} placeholder="Ex.: cliente vai pagar a peça quebrada; nova adesão aberta no contrato 1234" />
+        <textarea rows={2} value={obs} onChange={(e) => setObs(e.target.value)} placeholder="Ex.: cliente vai pagar a peça quebrada; peça de reposição já enviada no contrato 1234" />
       </label>
       <div style={{ marginTop: 12, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
         {comDefeito.length > 0 && <button className="btn" disabled={salvando || semGarantia > 0} title="Grava a garantia e gera o laudo de novo, já com ela, para enviar ao cliente" onClick={async () => {

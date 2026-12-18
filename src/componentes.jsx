@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { useApp } from './contexto.jsx'
 import { interacoesDoAtendimento, urlArquivo, listar, adicionarAnexos, atualizarAtendimento, desfazerAnalise, gerarLaudo, laudoAtualizado, laudoCliente, laudoInterno, montarEmailResultado, relatorioCliente, salvarFotosPeca, laudoIndividual, laudosIndividuaisZip, laudosIndividuaisPdf, reabrirAnalise, removerAnexo, voltarParaTratativa } from './lib/api.js'
-import { aguardandoIds, analiseFechada, atendimentoVazio, diasParado, fmtData, fmtDataHora, fotosDe, textoEsperada, totaisPorModelo } from './lib/regras.js'
+import { nomeTratativa, aguardandoIds, analiseFechada, atendimentoVazio, diasParado, fmtData, fmtDataHora, fotosDe, textoEsperada, totaisPorModelo } from './lib/regras.js'
 import { CamposAtendimento, EscolherAnexos } from './atendimento.jsx'
 import { backend } from './lib/backend.js'
 import { avisar, baixarArquivo, confirmar } from './lib/dialogos.js'
@@ -624,7 +624,7 @@ export function DetalhePedido({ pedido, onClose }) {
               <tr key={p.id}>
                 <td className="mono">{p.serial}</td><td>{p.modelo}</td><td><Badge s={p.status} /></td>
                 <td>{fmtDataHora(p.recebido_em)}</td><td>{p.garantia ? <Badge s={p.garantia} /> : '—'}</td>
-                <td><Reportado peca={p} pedido={atual} /></td><td>{p.problema || '—'}</td><td>{p.parecer || '—'}</td><td><Fotos peca={p} />{podeEditar && (p.status === 'Boa' || p.status === 'Ruim') && <button className="btn peq" title="Acrescentar ou tirar fotos (o laudo é refeito)" onClick={() => setFotosDaPeca(p)}>📷</button>}</td><td>{p.tratativa || '—'}</td><td>{p.destino_final || p.destinacao || '—'}{p.deposito && <div className="muted" style={{ fontSize: 12 }}>{p.deposito}</div>}</td>
+                <td><Reportado peca={p} pedido={atual} /></td><td>{p.problema || '—'}</td><td>{p.parecer || '—'}</td><td><Fotos peca={p} />{podeEditar && (p.status === 'Boa' || p.status === 'Ruim') && <button className="btn peq" title="Acrescentar ou tirar fotos (o laudo é refeito)" onClick={() => setFotosDaPeca(p)}>📷</button>}</td><td>{nomeTratativa(p.tratativa) || '—'}</td><td>{p.destino_final || p.destinacao || '—'}{p.deposito && <div className="muted" style={{ fontSize: 12 }}>{p.deposito}</div>}</td>
                 <td style={{ whiteSpace: 'nowrap' }}>{(p.status === 'Boa' || p.status === 'Ruim') && <button className="btn peq" title="Laudo só deste equipamento" onClick={() => abrirIndividual(p)}>📄 Laudo</button>}
                   {podeEditar && (p.status === 'Boa' || p.status === 'Ruim') && !analiseFechada(atual) &&
                   <> <button className="btn peq" onClick={async () => { await desfazerAnalise(user, p); recarregar() }}>Desfazer</button></>}</td>

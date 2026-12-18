@@ -90,7 +90,10 @@ export const ETAPA = {
 }
 
 // Decisão do Suporte com o cliente, peça por peça.
-export const TRATATIVAS = ['Devolver o mesmo equipamento ao cliente', 'Cancelamento', 'Nova adesão (troca por peça quebrada)', 'Outro']
+export const TRATATIVAS = ['Devolver o mesmo equipamento ao cliente', 'Cancelamento', 'Cliente já recebeu outra peça no lugar (esta fica com a gente)', 'Outro']
+// Nomes antigos das opções (registros já gravados) → nome atual, para exibir e editar.
+const TRATATIVA_ANTIGA = { 'Nova adesão (troca por peça quebrada)': 'Cliente já recebeu outra peça no lugar (esta fica com a gente)' }
+export const nomeTratativa = (t) => TRATATIVA_ANTIGA[t] || t || ''
 // Destino físico dado pelo laboratório depois da tratativa.
 export const DESTINOS_FINAIS = [
   { nome: 'Estoque (reutilização)', deposito: 'ALMOX-MATRIZ' },

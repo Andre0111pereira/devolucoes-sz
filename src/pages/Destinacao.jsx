@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { useApp } from '../contexto.jsx'
 import { Badge, DiasParado, Fotos, abrirLaudo } from '../componentes.jsx'
 import { concluirDestinacao, voltarParaTratativa } from '../lib/api.js'
-import { DESTINOS_FINAIS, destinoSugerido, fmtData, fmtDataHora } from '../lib/regras.js'
+import { nomeTratativa, DESTINOS_FINAIS, destinoSugerido, fmtData, fmtDataHora } from '../lib/regras.js'
 import { avisar, confirmar, guardar } from '../lib/dialogos.js'
 
 // Última etapa: depois que o Suporte fechou a tratativa com o cliente, o laboratório
@@ -84,7 +84,7 @@ export default function Destinacao() {
                   <td className="mono">{x.serial}</td><td>{x.modelo}</td>
                   <td><Badge s={x.status}>{x.status === 'Boa' ? 'Sem anomalia' : 'Com defeito'}</Badge>{x.problema && <div style={{ fontSize: 12.5 }}>{x.problema}</div>}</td>
                   <td><Fotos peca={x} /></td>
-                  <td>{x.tratativa || <span className="muted">—</span>}</td>
+                  <td>{nomeTratativa(x.tratativa) || <span className="muted">—</span>}</td>
                   <td><select value={dest[x.id] || ''} onChange={(e) => setDest((d) => ({ ...d, [x.id]: e.target.value }))}>
                     <option value="">Escolha…</option>
                     {DESTINOS_FINAIS.map((d) => <option key={d.nome}>{d.nome}</option>)}

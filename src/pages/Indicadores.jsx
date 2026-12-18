@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react'
 import { useApp } from '../contexto.jsx'
-import { STATUS, baixarCsv, fmtData, fmtDataHora } from '../lib/regras.js'
+import { nomeTratativa, STATUS, baixarCsv, fmtData, fmtDataHora } from '../lib/regras.js'
 
 const dia = (d) => d.toISOString().slice(0, 10)
 const media = (arr) => (arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : null)
@@ -91,7 +91,7 @@ export default function Indicadores() {
     analises: () => baixarCsv(`analises_${sufixo}.csv`, f.pecas.filter((p) => p.analisado_em).map((p) => ({
       ID: p.serial, Modelo: p.modelo, Pedido: pedNum[p.pedido_id]?.numero, Cliente: pedNum[p.pedido_id]?.cliente, Resultado: p.status,
       Problema_reportado: p.problema_reportado || '', Problema_identificado: p.problema || '', Testes: (p.testes || []).join(', '), Causa_provavel: p.causa || '',
-      Garantia_cobertura: p.garantia_cobertura || '', Garantia_motivo: p.garantia_motivo || '', Tratativa: p.tratativa || '', Destinacao: p.destino_final || p.destinacao || '', Deposito: p.deposito || '', Garantia: p.garantia || '',
+      Garantia_cobertura: p.garantia_cobertura || '', Garantia_motivo: p.garantia_motivo || '', Tratativa: nomeTratativa(p.tratativa), Destinacao: p.destino_final || p.destinacao || '', Deposito: p.deposito || '', Garantia: p.garantia || '',
       Analisada_em: fmtDataHora(p.analisado_em), Analisada_por: p.analisado_por_nome || '', Suntech: p.suntech_resultado || '',
     }))),
     indicadores: () => baixarCsv(`indicadores_${sufixo}.csv`, [
