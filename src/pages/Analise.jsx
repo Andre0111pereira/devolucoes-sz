@@ -55,7 +55,7 @@ function Andamento({ peca, total }) {
 }
 
 // Ficha de análise da peça: dá para fazer por etapas, salvar e voltar depois sem perder nada.
-function FormAnalise({ peca, onClose }) {
+function FormAnalise({ peca, onClose, onConcluida }) {
   const { user, dados, recarregar } = useApp()
   const diag = dados.cfg.diag
   const triagem = ehTriagem(user)
@@ -105,9 +105,10 @@ function FormAnalise({ peca, onClose }) {
   // A garantia (coberta ou não) é decidida pelo Suporte na tratativa; aqui só a causa.
   const escolherCausa = (c) => { setMudou(true); setCausa(c) }
   const rascunho = () => ({ defeitos, outro, testes, testes_em: testesEm, pendencia: pendencia.trim(), causa, fotos: manter, parecer, ultimaCom, reparado, reparoTxt })
-  const executar = async (f) => {
+  // concluiu = a peça ficou com resultado (boa/defeito/reparada): a tela confere se falta só o laudo
+  const executar = async (f, concluiu = false) => {
     setSalvando(true); setErro('')
-    try { await f(); recarregar(); onClose() } catch (e) { setErro(e.message); setSalvando(false) }
+    try { await f(); recarregar(); onClose(); if (concluiu) onConcluida?.(peca) } catch (e) { setErro(e.message); setSalvando(false) }
   }
   const guardarDepois = () => executar(() => salvarRascunhoAnalise(user, peca, rascunho(), novas.map((n) => n.arquivo)))
   // Fechar a ficha (✕, Esc ou clique fora) não perde o que foi feito: a peça fica "em andamento".
@@ -206,7 +207,7 @@ function FormAnalise({ peca, onClose }) {
             title="A peça não está ok: vai para o técnico fazer a análise final, com o que você já viu"
             onClick={() => executar(() => enviarParaTecnico(user, peca, rascunho(), novas.map((n) => n.arquivo), [todosDefeitos.join(' · '), pendencia.trim()].filter(Boolean).join(' — ')))}>🔧 Enviar para análise técnica</button>}
           {emAberto && !soVer && <button className="btn ok" disabled={salvando || todosDefeitos.length > 0} title={todosDefeitos.length ? 'Há defeito marcado: tire o defeito ou salve como peça com defeito' : ''}
-            onClick={() => executar(() => marcarBoaComDados(user, peca, { testes, parecer, ultima_comunicacao: deCampo(ultimaCom), fotosManter: manter, fotosNovas: novas.map((n) => n.arquivo) }))}>✓ Concluir: sem anomalia</button>}
+            onClick={() => executar(() => marcarBoaComDados(user, peca, { testes, parecer, ultima_comunicacao: deCampo(ultimaCom), fotosManter: manter, fotosNovas: novas.map((n) => n.arquivo) }), true)}>✓ Concluir: sem anomalia</button>}
           {!triagem && <button className={'btn ' + (reparado ? 'ok' : 'primario')} disabled={!todosDefeitos.length || (reparado && !reparoTxt.trim()) || salvando}
             title={!todosDefeitos.length ? 'Marque o defeito constatado' : reparado && !reparoTxt.trim() ? 'Descreva o que foi feito no reparo' : ''}
             onClick={() => executar(async () => {
@@ -214,7 +215,7 @@ function FormAnalise({ peca, onClose }) {
             await registrarRuim(user, peca, { problema: todosDefeitos.join(' · '), defeitos: todosDefeitos, testes, causa,
               fotosManter: r2 ? r2.fotos : manter, fotosNovas: [], parecer, ultima_comunicacao: deCampo(ultimaCom),
               reparo: reparado ? { descricao: reparoTxt } : null })
-          })}>{salvando ? 'Salvando…' : reparado ? (emAberto ? '🔧 Concluir: reparada → estoque' : '🔧 Salvar reparada → estoque') : emAberto ? 'Concluir: peça com defeito' : 'Salvar peça com defeito'}</button>}
+          }, emAberto)}>{salvando ? 'Salvando…' : reparado ? (emAberto ? '🔧 Concluir: reparada → estoque' : '🔧 Salvar reparada → estoque') : emAberto ? 'Concluir: peça com defeito' : 'Salvar peça com defeito'}</button>}
         </div>
         {emAberto && <div className="muted" style={{ fontSize: 12.5 }}>Se fechar a ficha sem concluir, o que foi feito fica salvo e a peça aparece como <b>em andamento</b> na lista.</div>}
         {emAberto && triagem && <div className="muted" style={{ fontSize: 12.5 }}>Peça ok: <b>✓ Concluir: sem anomalia</b> (segue para a destinação). Peça com problema: <b>🔧 Enviar para análise técnica</b> — o técnico faz a análise final, as fotos do defeito e o laudo.</div>}
@@ -340,6 +341,19 @@ export default function Analise() {
     } catch (e) { avisar('Erro ao concluir: ' + e.message) }
     setOcupado(false)
   }
+
+  // Falta só o laudo: tudo analisado e o pedido ainda aberto.
+  const faltaLaudo = sel && pecas.length > 0 && !aAnalisar.length && !naTecnica.length && analisadas.length > 0
+  // Concluiu a última peça: pergunta na hora se já gera o laudo (validação final).
+  const [perguntarLaudo, setPerguntarLaudo] = useState(null)
+  useEffect(() => {
+    if (!perguntarLaudo || !validador || ocupado) return
+    const p = dados.pecas.find((x) => x.id === perguntarLaudo.pecaId)
+    if (!p || p.status === 'Recebida') return // espera os dados atualizarem
+    setPerguntarLaudo(null)
+    if (sel?.id !== perguntarLaudo.pedidoId || !faltaLaudo) return
+    confirmar(`Todas as peças de ${sel.numero} foram analisadas. Fazer a validação final e gerar o laudo agora?`).then((ok) => ok && concluir())
+  }, [perguntarLaudo, dados]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const naoIniciada = sel && !sel.analise_iniciada_em && sel.status !== 'Em análise'
   const iniciar = async () => {
@@ -471,6 +485,8 @@ export default function Analise() {
               ? <span style={{ color: 'var(--ok, #1a7f45)' }}>🔬 em análise{p.analise_iniciada_em ? ` desde ${fmtDataHora(p.analise_iniciada_em)}` : ''}</span>
               : <span className="muted">⏳ na fila · análise não iniciada</span>}</div>
             {qtdTecnica(p.id) > 0 && <div style={{ fontSize: 12.5, marginTop: 2, color: 'var(--navy)', fontWeight: 700 }}>🔧 {qtdTecnica(p.id)} na análise técnica</div>}
+            {(() => { const ps = dados.pecas.filter((x) => x.pedido_id === p.id && x.status !== 'Esperada'); return ps.length > 0 && ps.every((x) => x.status === 'Boa' || x.status === 'Ruim') })() &&
+              <div style={{ fontSize: 12.5, marginTop: 2, color: 'var(--ok)', fontWeight: 700 }}>📄 tudo analisado · falta o laudo</div>}
           </div>
         ))}
         {concluidos.length > 0 && <>
@@ -505,6 +521,12 @@ export default function Analise() {
               </div>
             ) : sel.analise_iniciada_em && (
               <div className="muted" style={{ marginBottom: 8, fontSize: 13 }}>🔬 Análise iniciada em {fmtDataHora(sel.analise_iniciada_em)}{sel.analise_iniciada_por_nome ? ` por ${sel.analise_iniciada_por_nome}` : ''}</div>
+            )}
+            {faltaLaudo && (
+              <div className="alerta ok" style={{ marginBottom: 10, borderLeft: '4px solid var(--ok)' }}>
+                <div><b>✅ Todas as peças foram analisadas.</b> {validador ? 'Falta a validação final para gerar o laudo e liberar o pedido.' : 'Falta a validação final do técnico, que gera o laudo.'}</div>
+                {validador && <div className="acoes"><button className="btn ok" disabled={ocupado} onClick={concluir}>{ocupado ? 'Gerando laudo…' : '📄 Gerar o laudo agora'}</button></div>}
+              </div>
             )}
             {sel.problema_reportado && <div className="alerta info" style={{ marginBottom: 10 }}><div><b>Problema reportado pelo cliente:</b> {sel.problema_reportado}</div></div>}
             <ListaAnexos pedido={sel} />
@@ -669,7 +691,7 @@ export default function Analise() {
           </div>
         </div>
       )}
-      {ruim && <FormAnalise peca={ruim} onClose={() => setRuim(null)} />}
+      {ruim && <FormAnalise peca={ruim} onClose={() => setRuim(null)} onConcluida={(p) => setPerguntarLaudo({ pecaId: p.id, pedidoId: p.pedido_id })} />}
       {fotosDaPeca && <FotosPeca peca={fotosDaPeca} onClose={() => setFotosDaPeca(null)} />}
     </div>
     </>
