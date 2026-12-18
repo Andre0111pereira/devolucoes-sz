@@ -23,7 +23,7 @@ function bipe(ok) {
   } catch { /* sem som */ }
 }
 
-const resultadoDe = (peca) => (!peca ? '—' : peca.status === 'Boa' ? 'Sem anomalia' : peca.status === 'Ruim' ? 'Com anomalia' : peca.status === 'Recebida' ? 'Recebida, sem análise' : peca.status)
+const resultadoDe = (peca) => (!peca ? '—' : peca.status === 'Boa' ? 'Sem anomalia' : peca.status === 'Ruim' ? (peca.reparo_resultado === 'Salvou' ? 'Com anomalia · reparada no laboratório' : 'Com anomalia') : peca.status === 'Recebida' ? 'Recebida, sem análise' : peca.status)
 const problemaDe = (peca) => (peca?.status === 'Ruim' ? (Array.isArray(peca.defeitos) && peca.defeitos.length ? peca.defeitos.join('; ') : peca.problema || '') : '')
 
 export default function Separacao() {

@@ -109,7 +109,7 @@ export async function gerarLaudoPdf({ pedido, pecas, fotos = {}, analista, cargo
       { t: 'Nº', w: 14, v: (p, i) => String(i + 1) },
       { t: 'ID', w: 40, v: (p) => p.serial },
       { t: 'Modelo', w: 32, v: (p) => p.modelo },
-      { t: 'Resultado', w: L - 86, v: (p) => (p.status === 'Boa' ? 'Sem anomalia' : `Com anomalia: ${semPonto(p.problema) || 'ver ficha'}`) },
+      { t: 'Resultado', w: L - 86, v: (p) => (p.status === 'Boa' ? 'Sem anomalia' : `Com anomalia: ${semPonto(p.problema) || 'ver ficha'}${p.reparo_resultado === 'Salvou' ? ' · reparado no laboratório' : ''}`) },
     ]
     const cabecalho = () => {
       doc.setFillColor(...AZUL); doc.rect(M, y, L, 6.5, 'F')
@@ -141,7 +141,7 @@ export async function gerarLaudoPdf({ pedido, pecas, fotos = {}, analista, cargo
   // ---------------- Ficha de cada equipamento ----------------
   const RW = 33
   const ROT_CURTO = { 'PROBLEMA REPORTADO PELO CLIENTE': 'RELATO DO CLIENTE', 'DIAGNÓSTICO DO LABORATÓRIO': 'DIAGNÓSTICO', 'ÚLTIMA COMUNICAÇÃO': 'ÚLT. COMUNICAÇÃO',
-    'TESTES REALIZADOS': 'TESTES', 'CAUSA PROVÁVEL': 'CAUSA' }
+    'TESTES REALIZADOS': 'TESTES', 'CAUSA PROVÁVEL': 'CAUSA', 'REPARO NO LABORATÓRIO': 'REPARO' }
   // fração da largura usada pelo texto quando a ficha tem fotos (as fotos ficam ao lado, dentro da ficha)
   const FR = interno ? 0.6 : 0.56
   const fichaDe = (p) => {
@@ -158,6 +158,7 @@ export async function gerarLaudoPdf({ pedido, pecas, fotos = {}, analista, cargo
       ...(!boa && p.causa ? [['CAUSA PROVÁVEL', p.causa, 'normal', TEXTO]] : []),
       ...(!boa && p.garantia_cobertura ? [['GARANTIA', p.garantia_cobertura === 'Não coberta' ? `Não coberta${p.garantia_motivo ? `: ${semPonto(p.garantia_motivo)}` : ''}.` : 'Coberta pela garantia.', 'bold', p.garantia_cobertura === 'Coberta' ? VERDE : VERMELHO]] : []),
       ...(p.parecer ? [['DESCRIÇÃO TÉCNICA', p.parecer, 'normal', TEXTO]] : []),
+      ...(!boa && p.reparo_resultado === 'Salvou' ? [['REPARO NO LABORATÓRIO', `Reparado${p.reparo_descricao ? `: ${semPonto(p.reparo_descricao)}` : ''}. Apto para uso após o reparo.`, 'bold', VERDE]] : []),
       ['ÚLTIMA COMUNICAÇÃO', p.ultima_comunicacao ? fmtDataHora(p.ultima_comunicacao) : 'Não informada', 'normal', TEXTO],
       ...(interno ? [
         ['DECISÃO DO SUPORTE', p.tratativa || 'Aguardando a tratativa com o cliente', 'normal', TEXTO],

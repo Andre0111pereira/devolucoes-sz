@@ -705,3 +705,6 @@ alter table public.pecas add column if not exists caixa_reparo_id uuid reference
 alter table public.pecas add column if not exists reparo_resultado text; -- Salvou | Não salvou
 alter table public.pecas add column if not exists reparo_em timestamptz;
 alter table public.pecas add column if not exists reparo_por_nome text;
+
+-- Reparo feito pelo técnico na análise (peça com defeito que foi consertada → estoque): o que foi feito
+alter table pecas add column if not exists reparo_descricao text;

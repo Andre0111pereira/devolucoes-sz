@@ -101,7 +101,7 @@ export const DESTINOS_FINAIS = [
 // Sugestão de destino a partir da decisão do Suporte (o laboratório pode trocar).
 export function destinoSugerido(peca) {
   if (peca.tratativa === 'Devolver o mesmo equipamento ao cliente') return 'Devolver ao cliente'
-  if (peca.status === 'Boa') return 'Estoque (reutilização)'
+  if (peca.status === 'Boa' || peca.reparo_resultado === 'Salvou') return 'Estoque (reutilização)'
   return ''
 }
 // Fotos da peça (várias); peças antigas tinham uma só em foto_path.
@@ -302,6 +302,7 @@ export function envioDaPeca(peca) {
   if (/devolver/i.test(d)) return 'devolver'
   if (/descarte/i.test(d)) return 'descarte'
   if (peca.status === 'Boa') return 'logistica'
+  if (peca.status === 'Ruim' && peca.reparo_resultado === 'Salvou' && peca.tratativa !== 'Devolver o mesmo equipamento ao cliente') return 'logistica' // reparada
   if (peca.status === 'Ruim') return peca.tratativa === 'Devolver o mesmo equipamento ao cliente' ? 'devolver' : 'manutencao'
   return peca.status === 'Recebida' ? 'analisar' : 'desconhecida'
 }

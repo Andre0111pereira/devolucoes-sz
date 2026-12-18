@@ -743,7 +743,10 @@ export async function salvarDadosAnalise(user, peca, campos) {
 
 // Peça com defeito: diagnóstico, várias fotos, observação técnica e última comunicação.
 // O destino físico (estoque, cliente, descarte…) é dado depois, na destinação final.
-export async function registrarRuim(user, peca, { problema, defeitos = [], testes = [], causa, garantia_cobertura, garantia_motivo, fotosManter = [], fotosNovas = [], parecer, ultima_comunicacao }) {
+// reparo: undefined = não mexe · null = sem reparo · { descricao } = o técnico consertou (vai para o estoque;
+// o laudo continua mostrando o defeito constatado e acrescenta o reparo feito).
+export async function registrarRuim(user, peca, { problema, defeitos = [], testes = [], causa, garantia_cobertura, garantia_motivo, fotosManter = [], fotosNovas = [], parecer, ultima_comunicacao, reparo }) {
+  if (reparo && !reparo.descricao?.trim()) throw new Error('Descreva o que foi feito no reparo (vai no laudo).')
   if (user.perfil === 'laboratorio') throw new Error('A peça com defeito é registrada pelo técnico. Use "Enviar para análise técnica".')
   if (peca.pedido_id) await garantirInicioAnalise(user, peca.pedido_id)
   const fotos = [...fotosManter]
@@ -755,15 +758,20 @@ export async function registrarRuim(user, peca, { problema, defeitos = [], teste
   await db.update('pecas', peca.id, { status: 'Ruim', problema, fotos, foto_path: fotos[0] || null, analisado_em: agora(), analisado_por_nome: user.nome,
     parecer: parecer?.trim() || null, ultima_comunicacao: ultima_comunicacao || peca.ultima_comunicacao || await comunicacaoDe(peca.serial),
     defeitos, testes, causa: causa || null, analise_rascunho: null,
+    ...(reparo === undefined ? {} : reparo
+      ? { reparo_resultado: 'Salvou', reparo_descricao: reparo.descricao.trim(), reparo_em: peca.reparo_resultado === 'Salvou' && peca.reparo_em ? peca.reparo_em : agora(), reparo_por_nome: user.nome }
+      : { reparo_resultado: null, reparo_descricao: null, reparo_em: null, reparo_por_nome: null }),
     // a garantia é do Suporte: o laboratório só mexe nela se mandar (não apaga o que o Suporte decidiu)
     ...(garantia_cobertura !== undefined ? { garantia_cobertura: garantia_cobertura || null, garantia_motivo: garantia_motivo?.trim() || null } : {}) })
   await recalcularPedido(peca.pedido_id)
-  await auditar(user, `Registrou ${peca.serial} como ruim`, 'peca', peca.id, { problema, causa, garantia_cobertura, fotos: fotos.length })
+  await auditar(user, reparo ? `Registrou ${peca.serial} como reparada no laboratório (estoque)` : `Registrou ${peca.serial} como ruim`, 'peca', peca.id,
+    { problema, causa, garantia_cobertura, fotos: fotos.length, ...(reparo ? { reparo: reparo.descricao } : {}) })
 }
 
 export async function desfazerAnalise(user, peca) {
   await db.update('pecas', peca.id, { status: 'Recebida', problema: null, destinacao: null, deposito: null, foto_path: null, fotos: [], analisado_em: null, analisado_por_nome: null,
-    defeitos: [], testes: [], causa: null, garantia_cobertura: null, garantia_motivo: null })
+    defeitos: [], testes: [], causa: null, garantia_cobertura: null, garantia_motivo: null,
+    ...(peca.reparo_resultado && !peca.caixa_reparo_id ? { reparo_resultado: null, reparo_descricao: null, reparo_em: null, reparo_por_nome: null } : {}) })
   await recalcularPedido(peca.pedido_id)
   await auditar(user, `Desfez a análise de ${peca.serial}`, 'peca', peca.id)
 }
@@ -1403,7 +1411,8 @@ export async function separarTriagemEmCaixas(user, seriaisBrutos) {
     if (peca.caixa_id) { const cx = await caixaDaPeca(peca); res.erros.push({ serial, motivo: `já está na caixa ${cx?.numero || '?'}`, pedido: ped.numero }); continue }
     if (peca.status !== 'Boa' && peca.status !== 'Ruim') { res.erros.push({ serial, motivo: `ainda não verificada (${ped.numero} na Análise e baixa)`, pedido: ped.numero }); continue }
     if (ped.status !== 'Aguardando destinação') { res.erros.push({ serial, motivo: `${ped.numero} ainda não teve a validação final do técnico`, pedido: ped.numero }); continue }
-    const d = await porNaCaixa(user, peca, peca.status === 'Boa' ? 'EST' : 'REP', peca.modelo, chips.get(peca.lote_sc_id), cache)
+    // reparada pelo técnico na análise: já vai para o estoque
+    const d = await porNaCaixa(user, peca, peca.status === 'Boa' || peca.reparo_resultado === 'Salvou' ? 'EST' : 'REP', peca.modelo, chips.get(peca.lote_sc_id), cache)
     res.destinos.push({ ...d, pedido: ped.numero })
     if (d.fechou) res.fechadas.push(d.caixa)
     tocados.push(peca.pedido_id)

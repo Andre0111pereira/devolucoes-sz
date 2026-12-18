@@ -84,6 +84,9 @@ function FormAnalise({ peca, onClose }) {
     return () => window.removeEventListener('paste', colar)
   }, [])
   const [parecer, setParecer] = useState((r ? r.parecer : peca.parecer) || '')
+  // O técnico consertou a peça: continua "com anomalia" no laudo (o defeito existia), mas vai para o estoque.
+  const [reparado, setReparado] = useState(() => (r ? !!r.reparado : peca.reparo_resultado === 'Salvou'))
+  const [reparoTxt, setReparoTxt] = useState(() => (r ? r.reparoTxt || '' : peca.reparo_descricao || ''))
   const [ultimaCom, setUltimaCom] = useState(r?.ultimaCom || paraCampo(peca.ultima_comunicacao))
   // Sem data na peça: busca a última comunicação da base do Sitallcom.
   useEffect(() => { if (!peca.ultima_comunicacao) comunicacoes([peca.serial]).then((m) => m[peca.serial] && setUltimaCom((c) => c || paraCampo(m[peca.serial]))) }, [peca.id])
@@ -101,7 +104,7 @@ function FormAnalise({ peca, onClose }) {
   const todosDefeitos = [...defeitos, ...(outro.trim() ? [outro.trim()] : [])]
   // A garantia (coberta ou não) é decidida pelo Suporte na tratativa; aqui só a causa.
   const escolherCausa = (c) => { setMudou(true); setCausa(c) }
-  const rascunho = () => ({ defeitos, outro, testes, testes_em: testesEm, pendencia: pendencia.trim(), causa, fotos: manter, parecer, ultimaCom })
+  const rascunho = () => ({ defeitos, outro, testes, testes_em: testesEm, pendencia: pendencia.trim(), causa, fotos: manter, parecer, ultimaCom, reparado, reparoTxt })
   const executar = async (f) => {
     setSalvando(true); setErro('')
     try { await f(); recarregar(); onClose() } catch (e) { setErro(e.message); setSalvando(false) }
@@ -150,6 +153,19 @@ function FormAnalise({ peca, onClose }) {
         <label className="campo">Descrição técnica deste equipamento (vai no laudo, na ficha dele)
           <textarea rows={3} value={parecer} onChange={(e) => mexeu(setParecer)(e.target.value)} placeholder="Ex.: conector com sinais de umidade, trilha da placa rompida próxima ao chip GSM" />
         </label>
+        {!triagem && (
+          <div className="campo" style={{ border: '1px solid ' + (reparado ? 'var(--ok)' : 'var(--line)'), borderRadius: 12, padding: '10px 12px', background: reparado ? 'var(--ok-bg)' : undefined }}>
+            <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontWeight: 700, cursor: 'pointer' }}>
+              <input type="checkbox" checked={reparado} onChange={(e) => { setMudou(true); setReparado(e.target.checked) }} />
+              🔧 Consegui reparar esta peça (vai para o estoque)
+            </label>
+            {reparado && <>
+              <textarea rows={2} value={reparoTxt} onChange={(e) => mexeu(setReparoTxt)(e.target.value)} style={{ marginTop: 8 }}
+                placeholder="O que foi feito no reparo (vai no laudo). Ex.: botão substituído, testado e funcionando" aria-label="O que foi feito no reparo" />
+              <div className="muted" style={{ fontSize: 12.5, marginTop: 4 }}>Marque acima o defeito que a peça tinha. No laudo ela sai com o defeito constatado e o reparo feito; na separação vai para o <b>estoque (reutilização)</b>.</div>
+            </>}
+          </div>
+        )}
         <AreaSoltar onArquivos={addFotos} aceitar={(f) => f.type.startsWith('image/')} texto="📥 Arraste as fotos para cá (ou cole um print com Ctrl+V)">
           <div style={{ fontWeight: 600, fontSize: 13.5, marginBottom: 6 }}>Fotos ({total})</div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -184,15 +200,18 @@ function FormAnalise({ peca, onClose }) {
         <div className="acoes-ficha">
           {emAberto && !soVer && <button className="btn laranja" disabled={salvando} onClick={guardarDepois} title="Guarda tudo o que foi feito; a peça fica em andamento e você pode passar para a próxima">⏸ Salvar e continuar depois</button>}
           {emAberto && triagem && !envio && <button className="btn primario" disabled={salvando}
-            title="A peça não está ok: vai para o técnico (Márcio/Cristian) fazer a análise final, com o que você já viu"
+            title="A peça não está ok: vai para o técnico fazer a análise final, com o que você já viu"
             onClick={() => executar(() => enviarParaTecnico(user, peca, rascunho(), novas.map((n) => n.arquivo), [todosDefeitos.join(' · '), pendencia.trim()].filter(Boolean).join(' — ')))}>🔧 Enviar para análise técnica</button>}
           {emAberto && !soVer && <button className="btn ok" disabled={salvando || todosDefeitos.length > 0} title={todosDefeitos.length ? 'Há defeito marcado: tire o defeito ou salve como peça com defeito' : ''}
             onClick={() => executar(() => marcarBoaComDados(user, peca, { testes, parecer, ultima_comunicacao: deCampo(ultimaCom), fotosManter: manter, fotosNovas: novas.map((n) => n.arquivo) }))}>✓ Concluir: sem anomalia</button>}
-          {!triagem && <button className="btn primario" disabled={!todosDefeitos.length || salvando} onClick={() => executar(async () => {
+          {!triagem && <button className={'btn ' + (reparado ? 'ok' : 'primario')} disabled={!todosDefeitos.length || (reparado && !reparoTxt.trim()) || salvando}
+            title={!todosDefeitos.length ? 'Marque o defeito constatado' : reparado && !reparoTxt.trim() ? 'Descreva o que foi feito no reparo' : ''}
+            onClick={() => executar(async () => {
             const r2 = novas.length ? await salvarRascunhoAnalise(user, peca, rascunho(), novas.map((n) => n.arquivo)) : null
             await registrarRuim(user, peca, { problema: todosDefeitos.join(' · '), defeitos: todosDefeitos, testes, causa,
-              fotosManter: r2 ? r2.fotos : manter, fotosNovas: [], parecer, ultima_comunicacao: deCampo(ultimaCom) })
-          })}>{salvando ? 'Salvando…' : emAberto ? 'Concluir: peça com defeito' : 'Salvar peça com defeito'}</button>}
+              fotosManter: r2 ? r2.fotos : manter, fotosNovas: [], parecer, ultima_comunicacao: deCampo(ultimaCom),
+              reparo: reparado ? { descricao: reparoTxt } : null })
+          })}>{salvando ? 'Salvando…' : reparado ? (emAberto ? '🔧 Concluir: reparada → estoque' : '🔧 Salvar reparada → estoque') : emAberto ? 'Concluir: peça com defeito' : 'Salvar peça com defeito'}</button>}
         </div>
         {emAberto && <div className="muted" style={{ fontSize: 12.5 }}>Se fechar a ficha sem concluir, o que foi feito fica salvo e a peça aparece como <b>em andamento</b> na lista.</div>}
         {emAberto && triagem && <div className="muted" style={{ fontSize: 12.5 }}>Peça ok: <b>✓ Concluir: sem anomalia</b> (segue para a destinação). Peça com problema: <b>🔧 Enviar para análise técnica</b> — o técnico faz a análise final, as fotos do defeito e o laudo.</div>}
@@ -204,6 +223,7 @@ function FormAnalise({ peca, onClose }) {
 // ---- Bipar a caixa (QR code da etiqueta) para começar a análise ----
 const RE_CAIXA = /\b(TRI|SC|DEV|AST|EST|REP|DESC)-\d{4}-\d{4}\b/i
 const SITUACAO_PECA = { Recebida: 'A verificar', Boa: 'Sem anomalia', Ruim: 'Com anomalia', Esperada: 'Não chegou' }
+const situacaoPeca = (p) => (p.status === 'Ruim' && p.reparo_resultado === 'Salvou' ? '🔧 Reparada → estoque' : SITUACAO_PECA[p.status] || p.status)
 
 // O leitor manda "Enter" a cada linha do QR (o do recebimento tem várias): junta o que chega em
 // sequência rápida e entrega o texto inteiro de uma vez.
@@ -305,7 +325,7 @@ export default function Analise() {
     }
     if (naoChegaram.length && !await confirmar(`${naoChegaram.length} peça(s) do pedido não chegaram. Concluir a análise mesmo assim?`)) return
     // Só as peças COM anomalia precisam de descrição técnica (nas boas o laudo já diz que funcionou normalmente).
-    const semDescricao = analisadas.filter((p) => p.status === 'Ruim' && !p.parecer)
+    const semDescricao = analisadas.filter((p) => p.status === 'Ruim' && !p.parecer && !(p.reparo_resultado === 'Salvou' && p.reparo_descricao))
     if (semDescricao.length && !await confirmar(`${semDescricao.length} peça(s) com anomalia sem descrição técnica (${semDescricao.slice(0, 5).map((p) => p.serial).join(', ')}${semDescricao.length > 5 ? '…' : ''}). ` +
       'A descrição explica o defeito no laudo. Para preencher, clique em Cancelar e use a coluna "Descrição técnica" da tabela Analisadas. Concluir mesmo assim?')) return
     setOcupado(true)
@@ -345,7 +365,7 @@ export default function Analise() {
         return setCaixa({ ...caixa, aviso: { ok: false, txt: `${id} não é desta caixa${ped ? ` · está no pedido ${ped.numero}` : ''}.` } })
       }
       if (p.status === 'Esperada') return setCaixa({ ...caixa, aviso: { ok: false, txt: `${id} consta no pedido mas não chegou.` } })
-      if (p.status !== 'Recebida') return setCaixa({ ...caixa, aviso: { ok: false, txt: `${id} já foi analisada: ${SITUACAO_PECA[p.status] || p.status}.` } })
+      if (p.status !== 'Recebida') return setCaixa({ ...caixa, aviso: { ok: false, txt: `${id} já foi analisada: ${situacaoPeca(p)}.` } })
       setCaixa({ ...caixa, aviso: { ok: true, txt: `${id}: análise aberta.` } })
       setRuim(p)
       return
@@ -402,6 +422,7 @@ export default function Analise() {
               {naTecnica.length > 0 && <span className="chip" style={{ background: 'var(--info-bg)' }}>🔧 Análise técnica<b>{naTecnica.length}</b></span>}
               <span className="chip">Sem anomalia<b>{boas}</b></span>
               <span className="chip">Com anomalia<b>{ruins}</b></span>
+              {pecas.some((p) => p.reparo_resultado === 'Salvou') && <span className="chip" style={{ background: 'var(--ok-bg)' }}>🔧 Reparadas<b>{pecas.filter((p) => p.reparo_resultado === 'Salvou').length}</b></span>}
               {naoChegaram.length > 0 && <span className="chip">Não chegaram<b>{naoChegaram.length}</b></span>}
               {totaisPorModelo(pecas.filter((p) => p.status !== 'Esperada')).map(([m, n]) => <span key={m} className="chip">{m}<b>{n}</b></span>)}
             </div>
@@ -423,7 +444,7 @@ export default function Analise() {
                   <tbody>{pecas.map((p, i) => (
                     <tr key={p.id}>
                       <td>{i + 1}</td><td className="mono" style={{ fontWeight: 700 }}>{p.serial}</td><td>{p.modelo || '—'}</td>
-                      <td>{naAnaliseTecnica(p) ? '🔧 Análise técnica' : p.analise_rascunho && p.status === 'Recebida' ? '⏸ Em andamento' : (SITUACAO_PECA[p.status] || p.status)}</td>
+                      <td>{naAnaliseTecnica(p) ? '🔧 Análise técnica' : p.analise_rascunho && p.status === 'Recebida' ? '⏸ Em andamento' : situacaoPeca(p)}</td>
                       <td className="num">{p.status === 'Recebida' && !naAnaliseTecnica(p) && <button className="btn peq" onClick={() => setRuim(p)}>{p.analise_rascunho ? '▶ Continuar' : 'Analisar…'}</button>}</td>
                     </tr>))}</tbody>
                 </table>
@@ -628,7 +649,7 @@ export default function Analise() {
                   <tbody>{termo && !analisadasVis.length && <tr><td colSpan={9} className="vazio">Nenhuma peça analisada com <b className="mono">{termo}</b> no ID.</td></tr>}
                   {analisadasVis.map((p) => (
                     <tr key={p.id}>
-                      <td className="mono">{realce(p.serial)}</td><td>{p.modelo}</td><td><Badge s={p.status} /></td><td><Reportado peca={p} pedido={sel} /></td><td>{p.problema || '—'}</td>
+                      <td className="mono">{realce(p.serial)}</td><td>{p.modelo}</td><td><Badge s={p.status} />{p.reparo_resultado === 'Salvou' && <div style={{ fontSize: 12, color: 'var(--ok)', fontWeight: 700, marginTop: 2 }} title={p.reparo_descricao || ''}>🔧 Reparada → estoque</div>}</td><td><Reportado peca={p} pedido={sel} /></td><td>{p.problema || '—'}</td>
                       <td><CampoPeca peca={p} campo="ultima_comunicacao" tipo="datetime-local" /></td>
                       <td><CampoPeca peca={p} campo="parecer" tipo="text" /></td>
                       <td><Fotos peca={p} /></td>
