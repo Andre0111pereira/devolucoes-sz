@@ -10,7 +10,7 @@ import PendentesDestino from './pages/PendentesDestino.jsx'
 import PainelTV from './pages/PainelTV.jsx'
 import Bipagem from './pages/Bipagem.jsx'
 import Analise from './pages/Analise.jsx'
-import QuadroSetor from './pages/QuadroSetor.jsx'
+import QuadroSetor, { QuadroFinalizados } from './pages/QuadroSetor.jsx'
 import { ETAPAS, DIAS_ALERTA, diasDesde, etapasDoSetor } from './pages/QuadroLab.jsx'
 import Suntech from './pages/Suntech.jsx'
 import PedidosLab from './pages/PedidosLab.jsx'
@@ -65,6 +65,7 @@ const ABAS = [
   { id: 'pendentes-destino', icone: '🧭', grupo: 'Atendimento', dica: 'tudo que espera o Suporte definir o destino: sem pedido, sem conhecimento e tratativas', nome: 'Pendentes de destinação', perfis: ['suporte', 'gestao'], C: PendentesDestino },
   { id: 'quadro-setor', icone: '📊', grupo: 'Quadro do setor', dica: 'todas as etapas de uma vez: quantas campanhas e peças em cada uma', nome: 'Visão geral', perfis: PERFIS_QUADRO, C: QuadroSetor, quadro: true },
   ...ETAPAS.map((e) => ({ id: 'quadro-' + e.id, icone: e.icone, grupo: 'Quadro do setor', dica: e.dica, nome: e.titulo, perfis: PERFIS_QUADRO, C: TELAS_ETAPA[e.id], quadro: true, etapa: e.id })),
+  { id: 'quadro-finalizados', icone: '✅', grupo: 'Quadro do setor', dica: 'análise concluída e laudo gerado, com o resultado de cada peça', nome: 'Finalizados', perfis: PERFIS_QUADRO, C: QuadroFinalizados, quadro: true },
   { id: 'bipagem', icone: '📦', grupo: 'Recebimento', dica: 'bipe os IDs que chegaram', nome: 'Bipagem e recebimento', perfis: ['laboratorio', 'gestao', 'recebimento'], C: Bipagem },
   { id: 'triagem-lotes', icone: '🏷', grupo: 'Recebimento', dica: 'bipe as peças misturadas: o sistema separa por modelo em caixas de 30, com número e etiqueta (caixa + IDs)', nome: 'Triagem em lotes', perfis: ['laboratorio', 'gestao', 'tecnico'], C: TriagemLotes },
   { id: 'recebimento', icone: '🚚', grupo: 'Recebimento', dica: 'avise o laboratório que chegaram equipamentos', nome: 'Avisos de chegada', perfis: ['recebimento', 'gestao'], C: Recebimento },

@@ -388,3 +388,5 @@ mark.achado { background: #fde68a; color: inherit; border-radius: 3px; padding: 
 .quadro-etapa-num span { font-size: 12.5px; color: var(--muted); }
 .quadro-etapa-num.alerta b { color: var(--bad); }
 :root[data-tema="escuro"] .quadro-etapa-num b { filter: brightness(1.45); }
+.quadro-id.boa { border-left: 3px solid var(--ok); }
+.quadro-id.ruim { border-left: 3px solid var(--bad); }
