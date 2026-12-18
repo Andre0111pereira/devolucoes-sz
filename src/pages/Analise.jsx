@@ -4,7 +4,6 @@ import { AreaSoltar, Badge, Foto, Fotos, ListaAnexos, Modal, OrigemAtendimento, 
 import { voltarDaAnaliseTecnica, completarComunicacao, comunicacoes, concluirAnalise, concluirRecebimento, desfazerAnalise, enviarParaTecnico, iniciarAnalise, marcarBoas, marcarBoaComDados, registrarRuim, salvarDadosAnalise, salvarRascunhoAnalise } from '../lib/api.js'
 import { ETAPA, ehTriagem, naAnaliseTecnica, podeValidar, aguardandoIds, analiseFechada, diasParado, fmtData, fmtDataHora, fotosDe, parseIds, textoEsperada, totaisPorModelo, normalizarId } from '../lib/regras.js'
 import { avisar, confirmar, guardar } from '../lib/dialogos.js'
-import QuadroLab from './QuadroLab.jsx'
 
 // Data/hora no formato do campo do navegador (AAAA-MM-DDTHH:mm), no fuso local.
 const paraCampo = (iso) => {
@@ -441,7 +440,6 @@ export default function Analise() {
 
   return (
     <>
-    <QuadroLab compacto onAbrir={(p) => emAnalise.some((x) => x.id === p.id) && escolher(p.id)} />
     <div className="card" style={{ borderLeft: '4px solid var(--navy)' }}>
       <label className="campo" style={{ fontSize: 15, marginBottom: 0 }}><b>📷 Bipar caixa</b>
         <input ref={campoCaixa} className="bip-input" {...leitorCaixa} aria-label="Bipar o QR code da caixa"

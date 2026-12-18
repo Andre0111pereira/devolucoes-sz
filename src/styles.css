@@ -377,3 +377,8 @@ mark.achado { background: #fde68a; color: inherit; border-radius: 3px; padding: 
 :root[data-tema="escuro"] .alerta.info { color: #bfdbfe; }
 :root[data-tema="escuro"] .btn:hover { border-color: #4b5d78; }
 :root[data-tema="escuro"] .etapas label.feita { border-color: #2f7a5a; }
+.quadro-detalhe { border: 1px solid var(--line); border-left: 5px solid var(--cor); border-radius: 12px; padding: 12px 14px; margin-bottom: 10px; background: var(--card); }
+.quadro-detalhe-topo { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.quadro-ids { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); }
+.quadro-id { display: inline-flex; flex-direction: column; background: var(--bg-2); border: 1px solid var(--line); border-radius: 8px; padding: 4px 9px; line-height: 1.25; }
+.quadro-id span { font-size: 11.5px; color: var(--muted); }

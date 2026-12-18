@@ -10,6 +10,7 @@ import PendentesDestino from './pages/PendentesDestino.jsx'
 import PainelTV from './pages/PainelTV.jsx'
 import Bipagem from './pages/Bipagem.jsx'
 import Analise from './pages/Analise.jsx'
+import QuadroSetor from './pages/QuadroSetor.jsx'
 import Suntech from './pages/Suntech.jsx'
 import PedidosLab from './pages/PedidosLab.jsx'
 import Separacao from './pages/Separacao.jsx'
@@ -63,6 +64,7 @@ const ABAS = [
   { id: 'recebimento', icone: '🚚', grupo: 'Recebimento', dica: 'avise o laboratório que chegaram equipamentos', nome: 'Avisos de chegada', perfis: ['recebimento', 'gestao'], C: Recebimento },
   { id: 'pendencias', icone: '⏳', grupo: 'Retornos de assistência', dica: 'IDs trocados em assistência que o cliente ainda não devolveu', nome: 'Pendências de retorno', perfis: ['suporte', 'laboratorio', 'gestao'], C: Pendencias },
   { id: 'javoltaram', icone: '✅', grupo: 'Retornos de assistência', dica: 'IDs de assistência que já voltaram', nome: 'Retornos concluídos', perfis: ['suporte', 'laboratorio', 'gestao'], C: JaVoltaram },
+  { id: 'quadro-setor', icone: '📊', grupo: 'Laboratório', dica: 'onde está cada campanha: a caminho, no recebimento, na fila, na triagem, com o técnico ou faltando o laudo', nome: 'Quadro do setor', perfis: ['laboratorio', 'tecnico', 'gestao', 'suporte', 'recebimento'], C: QuadroSetor },
   { id: 'analise', icone: '🔬', grupo: 'Laboratório', dica: 'analise as peças recebidas e gere o laudo', nome: 'Análise e baixa', perfis: ['laboratorio', 'gestao', 'tecnico'], C: Analise },
   { id: 'destinacao', icone: '🏁', grupo: 'Laboratório', dica: 'dê o destino final às peças depois da decisão do Suporte', nome: 'Destinação final', perfis: ['laboratorio', 'gestao'], C: Destinacao },
   { id: 'consulta-caixa', icone: '🔎', grupo: 'Laboratório', dica: 'bipe o QR code da etiqueta e veja as peças que ainda estão na caixa; bipe as peças para conferir', nome: 'Consultar caixa', perfis: ['laboratorio', 'tecnico', 'gestao'], C: ConsultaCaixa },
