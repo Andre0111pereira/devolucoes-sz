@@ -4,6 +4,7 @@ import { AreaSoltar, Badge, Foto, Fotos, ListaAnexos, Modal, OrigemAtendimento, 
 import { voltarDaAnaliseTecnica, completarComunicacao, comunicacoes, concluirAnalise, concluirRecebimento, desfazerAnalise, enviarParaTecnico, iniciarAnalise, marcarBoas, marcarBoaComDados, registrarRuim, salvarDadosAnalise, salvarRascunhoAnalise } from '../lib/api.js'
 import { ETAPA, ehTriagem, naAnaliseTecnica, podeValidar, aguardandoIds, analiseFechada, diasParado, fmtData, fmtDataHora, fotosDe, parseIds, textoEsperada, totaisPorModelo, normalizarId } from '../lib/regras.js'
 import { avisar, confirmar, guardar } from '../lib/dialogos.js'
+import { ETAPAS, etapasDoSetor } from './QuadroLab.jsx'
 
 // Data/hora no formato do campo do navegador (AAAA-MM-DDTHH:mm), no fuso local.
 const paraCampo = (iso) => {
@@ -271,7 +272,10 @@ function useLeitorQr(aoLer) {
   return { value: texto, onChange: (e) => setTexto(e.target.value), onKeyDown: aoTeclar }
 }
 
-export default function Analise() {
+// Lista da esquerda: só as etapas de cada perfil (o resto fica no Quadro do setor).
+const SECOES_PERFIL = { laboratorio: ['triagem'], tecnico: ['tecnica', 'laudo'], gestao: ['triagem', 'tecnica', 'laudo'] }
+
+export default function Analise({ irPara }) {
   const { user, dados, recarregar } = useApp()
   const triagem = ehTriagem(user)
   const validador = podeValidar(user)
@@ -279,12 +283,14 @@ export default function Analise() {
   const emAnalise = dados.pedidos.filter((p) => ['Recebido parcial', 'Recebido', 'Em análise'].includes(p.status))
     .map((p) => ({ p, t: qtdTecnica(p.id) })).sort((a, b) => (podeValidar(user) ? (b.t > 0) - (a.t > 0) : 0)).map((x) => x.p)
   const [selId, setSelId] = useState(() => guardar.get('sz_analise_pedido'))
-  const sel = emAnalise.find((p) => p.id === selId) || emAnalise[0]
+  const porEtapa = useMemo(() => etapasDoSetor(dados), [dados])
+  const secoes = (SECOES_PERFIL[user.perfil] || ['triagem', 'tecnica', 'laudo']).map((id) => ETAPAS.find((e) => e.id === id))
+  const listados = secoes.flatMap((e) => porEtapa[e.id].map((x) => x.p)).filter((p) => emAnalise.includes(p))
+  const sel = emAnalise.find((p) => p.id === selId) || listados[0] || null
   const [marcadas, setMarcadas] = useState(new Set())
   const [ruim, setRuim] = useState(null)
   const [fotosDaPeca, setFotosDaPeca] = useState(null)
   const [ocupado, setOcupado] = useState(false)
-  const concluidos = dados.pedidos.filter(analiseFechada).sort((a, b) => String(b.concluido_em).localeCompare(String(a.concluido_em))).slice(0, 6)
 
   const pecas = useMemo(() => (sel ? dados.pecas.filter((p) => p.pedido_id === sel.id).sort((a, b) => a.serial.localeCompare(b.serial)) : []), [dados, sel])
   const recebidas = pecas.filter((p) => p.status === 'Recebida')
@@ -497,36 +503,35 @@ export default function Analise() {
     </div>
     <div className="grid" style={{ gridTemplateColumns: 'minmax(240px, 1fr) minmax(0, 3fr)', alignItems: 'start' }}>
       <div className="card" style={{ padding: 12 }}>
-        <h2 style={{ padding: '4px 6px 8px' }}>Pedidos para análise</h2>
-        {!emAnalise.length && <div className="vazio">Nenhum pedido recebido aguardando análise.</div>}
-        {emAnalise.map((p) => (
-          <div key={p.id} onClick={() => escolher(p.id)} style={{ padding: '10px 10px', borderRadius: 10, cursor: 'pointer', marginBottom: 4,
-            background: sel?.id === p.id ? 'var(--info-bg)' : undefined, border: '1px solid ' + (sel?.id === p.id ? '#b9cff0' : 'transparent') }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}><b className="mono">{p.numero}</b><Badge s={p.status} /></div>
-            <div style={{ fontSize: 13.5 }}>{p.cliente}</div>
-            <div className="muted" style={{ fontSize: 12.5 }}>{p.qtd_recebida}/{textoEsperada(p)} recebidas · {diasParado(p)}d parado</div>
-            <div style={{ fontSize: 12.5, marginTop: 2 }}>{p.status === 'Em análise'
-              ? <span style={{ color: 'var(--ok, #1a7f45)' }}>🔬 em análise{p.analise_iniciada_em ? ` desde ${fmtDataHora(p.analise_iniciada_em)}` : ''}</span>
-              : <span className="muted">⏳ na fila · análise não iniciada</span>}</div>
-            {qtdTecnica(p.id) > 0 && <div style={{ fontSize: 12.5, marginTop: 2, color: 'var(--navy-txt)', fontWeight: 700 }}>🔧 {qtdTecnica(p.id)} na análise técnica</div>}
-            {(() => { const ps = dados.pecas.filter((x) => x.pedido_id === p.id && x.status !== 'Esperada'); return ps.length > 0 && ps.every((x) => x.status === 'Boa' || x.status === 'Ruim') })() &&
-              <div style={{ fontSize: 12.5, marginTop: 2, color: 'var(--ok)', fontWeight: 700 }}>📄 tudo analisado · falta o laudo</div>}
+        {secoes.map((sec) => (
+          <div key={sec.id} style={{ marginBottom: 8 }}>
+            <h2 style={{ padding: '4px 6px 2px', borderLeft: `4px solid ${sec.cor}`, paddingLeft: 8 }}>{sec.icone} {sec.id === 'triagem' ? 'Em triagem' : sec.titulo} <small>· {porEtapa[sec.id].length}</small></h2>
+            <div className="muted" style={{ fontSize: 12.5, padding: '0 6px 6px 12px' }}>{sec.dica}</div>
+            {!porEtapa[sec.id].length && <div className="vazio" style={{ padding: 10 }}>{sec.id === 'triagem' ? 'Nenhuma campanha em triagem. Bipe a caixa acima para começar.' : 'Nenhuma agora.'}</div>}
+            {porEtapa[sec.id].map(({ p, n, total, feitas }) => (
+              <div key={p.id} onClick={() => escolher(p.id)} style={{ padding: '10px 10px', borderRadius: 10, cursor: 'pointer', marginBottom: 4,
+                background: sel?.id === p.id ? 'var(--info-bg)' : undefined, border: '1px solid ' + (sel?.id === p.id ? 'var(--info)' : 'var(--line)') }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}><b className="mono">{p.numero}</b><span className="muted" style={{ fontSize: 12 }}>{diasParado(p)}d parado</span></div>
+                <div style={{ fontSize: 13.5, fontWeight: 600 }}>{p.cliente}</div>
+                <div style={{ fontSize: 12.5 }}>
+                  {sec.id === 'triagem' && <><b>{n}</b> para verificar · {feitas}/{total} prontas</>}
+                  {sec.id === 'tecnica' && <><b>{n}</b> {n === 1 ? 'peça' : 'peças'} com o técnico</>}
+                  {sec.id === 'laudo' && <span style={{ color: 'var(--ok)', fontWeight: 700 }}>📄 tudo analisado · falta o laudo</span>}
+                </div>
+                {sec.id === 'triagem' && total > 0 && <div className="progresso" style={{ marginTop: 4, height: 5 }}><div style={{ width: `${(feitas / total) * 100}%` }} /></div>}
+              </div>
+            ))}
           </div>
         ))}
-        {concluidos.length > 0 && <>
-          <h2 style={{ padding: '14px 6px 6px', fontSize: 15 }}>Concluídos recentemente</h2>
-          {concluidos.map((p) => (
-            <div key={p.id} style={{ padding: '8px 10px', borderRadius: 10, marginBottom: 4, border: '1px solid var(--line)' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}><b className="mono">{p.numero}</b><Badge s={p.status}>{ETAPA[p.status]}</Badge></div>
-              <div style={{ fontSize: 13 }}>{p.cliente}</div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 }}>
-                <span className="muted" style={{ fontSize: 12 }}>{fmtData(p.concluido_em)}</span>
-                {p.laudo_path && <button className="btn peq laranja" onClick={() => abrirLaudo(p.laudo_path, p.numero, p.id)}>📄 Laudo</button>}
-              </div>
-            </div>
+        {/* O resto fica nas telas do Quadro do setor */}
+        <div style={{ borderTop: '1px solid var(--line)', paddingTop: 8, display: 'flex', flexDirection: 'column', gap: 4 }}>
+          {ETAPAS.filter((e) => ['fila', 'triagem', 'tecnica', 'laudo'].includes(e.id) && !secoes.some((x) => x.id === e.id)).map((e) => (
+            <button key={e.id} className="btn peq" style={{ justifyContent: 'space-between', display: 'flex' }} onClick={() => irPara?.('quadro-' + e.id)} title={e.dica}>
+              <span>{e.icone} {e.titulo}</span><b>{porEtapa[e.id].length} →</b></button>
           ))}
-          <div className="muted" style={{ fontSize: 12, padding: '4px 6px' }}>Todos os pedidos e laudos: aba <b>Pedidos e laudos</b>.</div>
-        </>}
+          <button className="btn peq" style={{ justifyContent: 'space-between', display: 'flex' }} onClick={() => irPara?.('quadro-finalizados')} title="análise concluída e laudo gerado">
+            <span>✅ Finalizados</span><b>→</b></button>
+        </div>
       </div>
 
       {sel && (
