@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useApp } from '../contexto.jsx'
 import { AreaSoltar, Badge, Foto, Fotos, ListaAnexos, Modal, OrigemAtendimento, Reportado, abrirLaudo, mostrarLaudo, FotosPeca } from '../componentes.jsx'
-import { completarComunicacao, comunicacoes, concluirAnalise, concluirRecebimento, desfazerAnalise, enviarParaTecnico, iniciarAnalise, marcarBoas, marcarBoaComDados, registrarRuim, salvarDadosAnalise, salvarRascunhoAnalise } from '../lib/api.js'
+import { voltarDaAnaliseTecnica, completarComunicacao, comunicacoes, concluirAnalise, concluirRecebimento, desfazerAnalise, enviarParaTecnico, iniciarAnalise, marcarBoas, marcarBoaComDados, registrarRuim, salvarDadosAnalise, salvarRascunhoAnalise } from '../lib/api.js'
 import { ETAPA, ehTriagem, naAnaliseTecnica, podeValidar, aguardandoIds, analiseFechada, diasParado, fmtData, fmtDataHora, fotosDe, parseIds, textoEsperada, totaisPorModelo, normalizarId } from '../lib/regras.js'
 import { avisar, confirmar, guardar } from '../lib/dialogos.js'
 import QuadroLab from './QuadroLab.jsx'
@@ -199,6 +199,9 @@ function FormAnalise({ peca, onClose }) {
         {erro && <div className="alerta bad">{erro}</div>}
         <div className="acoes-ficha">
           {emAberto && !soVer && <button className="btn laranja" disabled={salvando} onClick={guardarDepois} title="Guarda tudo o que foi feito; a peça fica em andamento e você pode passar para a próxima">⏸ Salvar e continuar depois</button>}
+          {emAberto && envio && <button className="btn" disabled={salvando}
+            title="A peça foi enviada por engano: volta para a verificação, com o que já foi feito, e você pode concluir (ex.: sem anomalia)"
+            onClick={async () => { if (await confirmar(`Tirar ${peca.serial} da análise técnica? Ela volta para a verificação e você pode concluir normalmente.`)) executar(() => voltarDaAnaliseTecnica(user, peca)) }}>↩ Tirar da análise técnica (enviei por engano)</button>}
           {emAberto && triagem && !envio && <button className="btn primario" disabled={salvando}
             title="A peça não está ok: vai para o técnico fazer a análise final, com o que você já viu"
             onClick={() => executar(() => enviarParaTecnico(user, peca, rascunho(), novas.map((n) => n.arquivo), [todosDefeitos.join(' · '), pendencia.trim()].filter(Boolean).join(' — ')))}>🔧 Enviar para análise técnica</button>}

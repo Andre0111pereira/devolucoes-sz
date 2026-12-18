@@ -719,6 +719,15 @@ export async function enviarParaTecnico(user, peca, rascunho = {}, fotosNovas = 
   return r
 }
 
+// Enviou para a análise técnica por engano: a peça volta para a verificação (mantém o que já foi feito).
+export async function voltarDaAnaliseTecnica(user, peca) {
+  const r = peca.analise_rascunho || {}
+  if (!r.tecnico || peca.status !== 'Recebida') throw new Error('Esta peça não está na análise técnica.')
+  const { tecnico, ...resto } = r
+  await db.update('pecas', peca.id, { analise_rascunho: { ...resto, salvo_em: agora(), salvo_por_nome: user.nome } })
+  await auditar(user, `Tirou ${peca.serial} da análise técnica (enviada por engano)`, 'peca', peca.id, { enviado_em: tecnico.enviado_em, motivo: tecnico.motivo })
+}
+
 // Concluir uma peça como boa a partir da ficha de análise (guarda os testes feitos e a descrição).
 export async function marcarBoaComDados(user, peca, { testes = [], parecer, ultima_comunicacao, fotosManter = [], fotosNovas = [] }) {
   const fotos = [...fotosManter]
