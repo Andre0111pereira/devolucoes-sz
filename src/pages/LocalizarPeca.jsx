@@ -30,7 +30,7 @@ export function localDaPeca(p, dados) {
     if (etapaLab(ped, dados.chegadas || []) === 'recebimento') return { ...base, txt: 'No recebimento, falta o Laboratório retirar', cor: 'warn' }
     return { ...base, txt: `No Laboratório, aguardando a verificação${ondeTri}`, cor: 'info' }
   }
-  if (tri) return { caixa: tri.numero, txt: `Na caixa da triagem ${tri.numero}${tri.status === 'Cancelado' ? ' (lote cancelado)' : ''}`, cor: 'info' }
+  if (tri) return { caixa: tri.numero, txt: `Na caixa da triagem ${tri.numero}${tri.status === 'Cancelado' ? ' (cancelada)' : tri.status === 'Recebendo' ? ' · caixa ainda aberta' : tri.status === 'Lote fechado' ? ' · caixa fechada, na fila da tratativa' : ''}`, cor: 'info' }
   const lote = p.lote_sc_id && dados.lotesSc.find((l) => l.id === p.lote_sc_id)
   if (lote) return { caixa: lote.numero, txt: `No recebimento sem pedido ${lote.numero} · ${lote.status}`, cor: 'warn' }
   return { txt: 'Sem pedido e sem caixa no sistema', cor: 'warn' }
@@ -38,10 +38,11 @@ export function localDaPeca(p, dados) {
 
 const recente = (p) => String(p.recebido_em || p.criado_em || '')
 
-export default function LocalizarPeca({ onCaixa, reNumero, irPara }) {
+export default function LocalizarPeca({ onCaixa, reNumero, irPara, procurar }) {
   const { dados } = useApp()
   const [gerando, setGerando] = useState(null) // id da peça com o laudo sendo montado
   const [texto, setTexto] = useState('')
+  useEffect(() => { if (procurar?.id) setTexto(procurar.id) }, [procurar]) // ID que veio do campo da caixa
   const [pedido, setPedido] = useState(null)
   const [extra, setExtra] = useState(null) // { id, pend, com } — só para ID completo
   const id = normalizarId(texto).replace(/\s/g, '')
@@ -88,6 +89,14 @@ export default function LocalizarPeca({ onCaixa, reNumero, irPara }) {
     e.target.select() // a próxima leitura substitui esta
   }
 
+  // Peça sem pedido ainda não tem análise nem laudo: diz o próximo passo
+  const faltaParaLaudo = (p) => {
+    const tri = !p.pedido_id && p.lote_sc_id && (dados.lotesTriagem || []).find((l) => l.id === p.lote_sc_id)
+    if (tri?.status === 'Recebendo') return 'Para ter laudo: feche a caixa e clique em Iniciar tratativa (Triagem em lotes), depois analise a peça.'
+    if (tri?.status === 'Lote fechado') return 'Para ter laudo: clique em Iniciar tratativa (Triagem em lotes), depois analise a peça.'
+    return !p.pedido_id && !tri ? 'Para ter laudo: o Suporte precisa definir o pedido, depois a peça é analisada.' : null
+  }
+
   return (
     <div className="card localizar-peca">
       <label className="campo" style={{ fontSize: 15 }}><b>🔎 Localizar peça</b>
@@ -114,6 +123,7 @@ export default function LocalizarPeca({ onCaixa, reNumero, irPara }) {
                 {p && p.status !== 'Esperada' && <div className="muted" style={{ fontSize: 13 }}>
                   {resultado(p)}{p.problema && p.status === 'Ruim' ? ` · ${p.problema}` : ''}
                   {p.recebido_em ? ` · recebida em ${fmtDataHora(p.recebido_em)}` : ''}{p.analisado_em ? ` · analisada em ${fmtData(p.analisado_em)}` : ''}</div>}
+                {p && faltaParaLaudo(p) && <div style={{ fontSize: 13, color: 'var(--warn)', fontWeight: 600 }}>{faltaParaLaudo(p)}</div>}
                 {ped && p.status === 'Recebida' && <div style={{ fontSize: 13, color: 'var(--warn)', fontWeight: 600 }}>O laudo desta peça fica disponível depois da análise.</div>}
                 {ped && analisada && !analiseFechada(ped) && <div style={{ fontSize: 13, color: 'var(--warn)', fontWeight: 600 }}>O pedido ainda não teve a validação final: o laudo da peça sai sem essa assinatura.</div>}
                 {abertos.map((s) => <div key={s.id} style={{ fontSize: 13, color: 'var(--warn)', fontWeight: 600 }}>Bipada sem pedido em {fmtDataHora(s.bipado_em)} · {s.status}</div>)}

@@ -21,6 +21,7 @@ export default function ConsultaCaixa({ irPara }) {
   const [numero, setNumero] = useState('')
   const [conferidas, setConferidas] = useState(new Set())
   const [aviso, setAviso] = useState(null)
+  const [procurar, setProcurar] = useState(null) // ID digitado aqui sem caixa aberta: vai para o Localizar peça
   const [leitura, setLeitura] = useState('')
   const campo = useRef(null)
   const buffer = useRef('')
@@ -80,7 +81,7 @@ export default function ConsultaCaixa({ irPara }) {
     const m = t.match(RE_NUM)
     if (m) { setNumero(m[0].toUpperCase()); setConferidas(new Set()); setAviso(null); tom(880, 0.08); return }
     const serial = normalizarId(t.split(/\s+/)[0])
-    if (!caixa || caixa.naoAchou) { setAviso({ ok: false, txt: `Bipe primeiro o QR code da caixa. ${serial}: ${ondeEsta(serial)}.` }); tom(220, 0.3); return }
+    if (!caixa || caixa.naoAchou) { setAviso(null); setProcurar({ id: serial }); tom(880, 0.08); return } // sem caixa aberta: localiza a peça
     if (caixa.ainda.some((p) => p.serial === serial)) {
       setConferidas((s) => new Set(s).add(serial)); setAviso({ ok: true, txt: `${serial} é desta caixa ✓` }); tom(880, 0.08)
     } else if (caixa.sairam.some((p) => p.serial === serial)) {
@@ -99,7 +100,10 @@ export default function ConsultaCaixa({ irPara }) {
     timer.current = setTimeout(() => {
       const b = buffer.current; buffer.current = ''
       // linhas só de texto (tipo, cliente…) sem número de caixa nem ID: ignora em silêncio
-      if (!RE_NUM.test(b) && !/\d{6,}/.test(b)) return
+      if (!RE_NUM.test(b) && !/\d{6,}/.test(b)) {
+        if ((!caixa || caixa.naoAchou) && /^\d{4,5}$/.test(b.trim())) setProcurar({ id: b.trim() }) // final do ID
+        return
+      }
       processar(RE_NUM.test(b) ? b : (b.match(/\S*\d{6,}\S*/) || [b])[0])
     }, 300)
   }
@@ -121,7 +125,7 @@ export default function ConsultaCaixa({ irPara }) {
 
   return (
     <div>
-      <LocalizarPeca onCaixa={abrirCaixa} reNumero={RE_NUM} irPara={irPara} />
+      <LocalizarPeca onCaixa={abrirCaixa} reNumero={RE_NUM} irPara={irPara} procurar={procurar} />
       <div className="card">
         <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 8 }}>📦 Consultar caixa</div>
         <div className="alerta info" style={{ display: 'block', marginTop: 0 }}>
@@ -129,7 +133,7 @@ export default function ConsultaCaixa({ irPara }) {
           verde é desta caixa, vermelho não é (e o sistema diz onde ela está).
         </div>
         <input ref={campo} className="bip-input" autoFocus value={leitura} onChange={(e) => setLeitura(e.target.value)} onKeyDown={aoTeclar}
-          placeholder={caixa && !caixa.naoAchou ? 'Bipe as peças para conferir, ou outro QR code…' : 'Bipe o QR code da caixa…'} style={{ width: '100%' }} />
+          placeholder={caixa && !caixa.naoAchou ? 'Bipe as peças para conferir, ou outro QR code…' : 'Bipe o QR code da caixa, ou o ID de uma peça…'} style={{ width: '100%' }} />
         {aviso && <div className="separacao-resultado" style={{ borderColor: aviso.ok ? 'var(--ok)' : 'var(--bad)', background: aviso.ok ? 'var(--ok-bg)' : 'var(--bad-bg)', padding: '10px 16px' }}>
           <div style={{ fontSize: 22, fontWeight: 800, color: aviso.ok ? 'var(--ok)' : 'var(--bad)' }}>{aviso.txt}</div></div>}
       </div>
