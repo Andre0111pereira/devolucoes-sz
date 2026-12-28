@@ -8,13 +8,14 @@ import { gerarPdfCaixa } from '../lib/pdfCaixa.js'
 import { avisar } from '../lib/dialogos.js'
 import { TIPOS_CAIXA } from '../lib/api.js'
 import { fmtDataHora, normalizarId } from '../lib/regras.js'
+import LocalizarPeca from './LocalizarPeca.jsx'
 
 const RE_NUM = /\b(TRI|EST|REP|DESC|SC|DEV|AST)-\d{4}-\d{4}\b/i
 const tom = (f, dur) => { try { const c = new AudioContext(); const o = c.createOscillator(); o.frequency.value = f; o.connect(c.destination); o.start(); o.stop(c.currentTime + dur) } catch { /* sem som */ } }
 
 const situacao = (p) => (p.status === 'Boa' ? 'Sem anomalia' : p.status === 'Ruim' ? 'Com anomalia' : p.status === 'Recebida' ? 'Aguardando verificação' : p.status)
 
-export default function ConsultaCaixa() {
+export default function ConsultaCaixa({ irPara }) {
   const { dados, user } = useApp()
   const [gerando, setGerando] = useState(false)
   const [numero, setNumero] = useState('')
@@ -70,6 +71,9 @@ export default function ConsultaCaixa() {
     return ped ? `está no pedido ${ped.numero}` : 'sem caixa'
   }
 
+  // Veio do "Localizar peça": abre a caixa e deixa o cursor pronto para bipar.
+  const abrirCaixa = (n) => { setNumero(n); setConferidas(new Set()); setAviso(null); campo.current?.focus(); campo.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }
+
   const processar = (texto) => {
     const t = texto.trim()
     if (!t) return
@@ -117,7 +121,9 @@ export default function ConsultaCaixa() {
 
   return (
     <div>
+      <LocalizarPeca onCaixa={abrirCaixa} reNumero={RE_NUM} irPara={irPara} />
       <div className="card">
+        <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 8 }}>📦 Consultar caixa</div>
         <div className="alerta info" style={{ display: 'block', marginTop: 0 }}>
           Bipe o <b>QR code da etiqueta</b> da caixa para ver as peças que ainda estão nela. Depois bipe as peças para conferir:
           verde é desta caixa, vermelho não é (e o sistema diz onde ela está).

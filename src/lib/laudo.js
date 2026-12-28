@@ -82,7 +82,8 @@ export async function gerarLaudoPdf({ pedido, pecas, fotos = {}, fotosReparo = {
   doc.setDrawColor(...AZUL); doc.setLineWidth(0.7); doc.line(M, y, W - M, y)
   y += 5.5
 
-  const dataAnalise = pedido.concluido_em || new Date().toISOString()
+  // laudo de uma peça só, com o pedido ainda em análise: vale a data em que a peça foi analisada
+  const dataAnalise = pedido.concluido_em || (pecas.length === 1 && pecas[0].analisado_em) || new Date().toISOString()
   const campos = [
     ['Pedido', pedido.numero], ['Cliente', pedido.cliente],
     ['Data de recebimento', fmtDataHora(pedido.recebido_em)], ['Data da análise', fmtData(dataAnalise)],
