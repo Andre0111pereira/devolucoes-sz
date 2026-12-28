@@ -1,6 +1,6 @@
 // Operações do sistema (usadas pelas telas). Toda ação relevante gera registro de auditoria.
 import { backend as db } from './backend.js'
-import { CAMPOS_ATENDIMENTO, CATEGORIAS_ATD, DIAG_PADRAO, atdEncerrado, DESTINOS_FINAIS, linhasDe, analiseFechada, calcularStatus, fotosDe, fmtData, modeloPorId, reduzirImagem, verificarGarantia, podeConcluir, NAO_IDENTIFICADO } from './regras.js'
+import { CAMPOS_ATENDIMENTO, CATEGORIAS_ATD, DIAG_PADRAO, atdEncerrado, DESTINOS_FINAIS, linhasDe, analiseFechada, calcularStatus, fotosDe, fmtData, modeloPorId, reduzirImagem, verificarGarantia, podeConcluir, podeEditarRuim, NAO_IDENTIFICADO } from './regras.js'
 import { gerarLaudoPdf, gerarLaudosIndividuaisPdf } from './laudo.js'
 import { assuntoResultado, linhasPlanilha, montarHtmlResultado } from './emailResultado.js'
 import { gerarXlsx, gerarZip } from './xlsx.js'
@@ -769,7 +769,13 @@ export async function salvarDadosAnalise(user, peca, campos) {
 // o laudo continua mostrando o defeito constatado e acrescenta o reparo feito).
 export async function registrarRuim(user, peca, { problema, defeitos = [], testes = [], causa, garantia_cobertura, garantia_motivo, fotosManter = [], fotosNovas = [], parecer, ultima_comunicacao, reparo, fotosReparo }) {
   if (reparo && !reparo.descricao?.trim()) throw new Error('Descreva o que foi feito no reparo (vai no laudo).')
-  if (user.perfil === 'laboratorio') throw new Error('A peça com defeito é registrada pelo técnico. Use "Enviar para análise técnica".')
+  if (user.perfil === 'laboratorio') {
+    // confere no banco: a peça pode ter ido para o técnico (ou já ter sido concluída por ele) com a ficha aberta
+    const [atual] = await db.list('pecas', { id: peca.id })
+    if (atual?.analise_rascunho?.tecnico) throw new Error('Esta peça está na análise técnica: quem conclui é o técnico.')
+    if (atual?.status === 'Ruim' && !podeEditarRuim(user, atual)) throw new Error('Esta peça foi concluída pelo técnico: só ele ou a Gestão podem alterar.')
+    if (reparo) throw new Error('O reparo é registrado pelo técnico. Use "Enviar para análise técnica".')
+  }
   if (peca.pedido_id) await garantirInicioAnalise(user, peca.pedido_id)
   const fotos = [...fotosManter]
   let i = 0

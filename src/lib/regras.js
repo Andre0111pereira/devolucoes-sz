@@ -318,10 +318,12 @@ export function pecaMaisRecente(pecas, serial) {
 
 // ---------- Laboratório em duas etapas ----------
 // Triagem (perfil Laboratório): recebe, posiciona, vê a parte sistêmica e fecha as peças boas.
-// Peça que não está ok vai para a análise técnica (perfil Técnico), que faz a análise final,
-// registra o defeito com fotos. A validação final do pedido (conclusão e laudo) é do Laboratório, do Técnico
+// Peça com defeito: o próprio Laboratório conclui (defeito, fotos e descrição) ou, na dúvida ou para reparo,
+// envia para a análise técnica (perfil Técnico); a que foi enviada só o Técnico ou a Gestão concluem. A validação final do pedido (conclusão e laudo) é do Laboratório, do Técnico
 // ou da Gestão, e só sai quando não resta peça em triagem nem com o técnico.
 export const naAnaliseTecnica = (p) => p?.status === 'Recebida' && !!p?.analise_rascunho?.tecnico
 export const ehTriagem = (user) => user?.perfil === 'laboratorio'
 export const podeValidar = (user) => ['tecnico', 'gestao'].includes(user?.perfil) // análise técnica das peças
+// Corrigir ou desfazer uma peça já concluída com defeito: o Laboratório só nas que ele mesmo concluiu
+export const podeEditarRuim = (user, p) => podeValidar(user) || (user?.perfil === 'laboratorio' && p?.assinaturas?.analise?.perfil === 'laboratorio' && p?.reparo_resultado !== 'Salvou')
 export const podeConcluir = (user) => ['laboratorio', 'tecnico', 'gestao'].includes(user?.perfil) // validação final e laudo

@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useApp } from '../contexto.jsx'
 import { AreaSoltar, Badge, Foto, Fotos, ListaAnexos, Modal, OrigemAtendimento, Reportado, abrirLaudo, mostrarLaudo, FotosPeca } from '../componentes.jsx'
 import { voltarDaAnaliseTecnica, completarComunicacao, comunicacoes, concluirAnalise, concluirRecebimento, desfazerAnalise, enviarParaTecnico, iniciarAnalise, marcarBoas, marcarBoaComDados, registrarRuim, salvarDadosAnalise, salvarRascunhoAnalise } from '../lib/api.js'
-import { ETAPA, ehTriagem, naAnaliseTecnica, podeConcluir, podeValidar, aguardandoIds, analiseFechada, diasParado, fmtData, fmtDataHora, fotosDe, parseIds, textoEsperada, totaisPorModelo, normalizarId } from '../lib/regras.js'
+import { ETAPA, ehTriagem, naAnaliseTecnica, podeConcluir, podeEditarRuim, podeValidar, aguardandoIds, analiseFechada, diasParado, fmtData, fmtDataHora, fotosDe, parseIds, textoEsperada, totaisPorModelo, normalizarId } from '../lib/regras.js'
 import { avisar, confirmar, guardar } from '../lib/dialogos.js'
 import { ETAPAS, etapasDoSetor } from './QuadroLab.jsx'
 
@@ -142,8 +142,8 @@ function FormAnalise({ peca, onClose, onConcluida }) {
             <input type="text" value={pendencia} onChange={(e) => mexeu(setPendencia)(e.target.value)} placeholder="Ex.: sem bateria, colocado para carregar às 10h · falta testar GPS" />
           </label>
         )}
-        {emAberto && <div className="separador-ficha">{triagem ? 'Se a peça não estiver ok (o técnico confirma)' : 'Se a peça tiver defeito'}</div>}
-        <div className="campo"><span>{triagem ? 'Defeito suspeito (pode marcar mais de um · o técnico confirma)' : 'Defeito constatado (pode marcar mais de um · vai no laudo)'}</span>
+        {emAberto && <div className="separador-ficha">Se a peça tiver defeito</div>}
+        <div className="campo"><span>Defeito constatado (pode marcar mais de um · vai no laudo)</span>
           <div className="chips">{diag.defeitos.map((d) => (
             <button key={d} type="button" className={'btn peq' + (defeitos.includes(d) ? ' perigo' : '')} onClick={() => alternar(defeitos, setDefeitos, d)}>{defeitos.includes(d) ? '✓ ' : ''}{d}</button>
           ))}</div>
@@ -229,12 +229,12 @@ function FormAnalise({ peca, onClose, onConcluida }) {
           {emAberto && envio && <button className="btn" disabled={salvando}
             title="A peça foi enviada por engano: volta para a verificação, com o que já foi feito, e você pode concluir (ex.: sem anomalia)"
             onClick={async () => { if (await confirmar(`Tirar ${peca.serial} da análise técnica? Ela volta para a verificação e você pode concluir normalmente.`)) executar(() => voltarDaAnaliseTecnica(user, peca)) }}>↩ Tirar da análise técnica (enviei por engano)</button>}
-          {emAberto && triagem && !envio && <button className="btn primario" disabled={salvando}
-            title="A peça não está ok: vai para o técnico fazer a análise final, com o que você já viu"
+          {emAberto && triagem && !envio && <button className="btn" disabled={salvando}
+            title="Na dúvida, ou se der para reparar: vai para o técnico fazer a análise final, com o que você já viu"
             onClick={() => executar(() => enviarParaTecnico(user, peca, rascunho(), novas.map((n) => n.arquivo), [todosDefeitos.join(' · '), pendencia.trim()].filter(Boolean).join(' — ')))}>🔧 Enviar para análise técnica</button>}
           {emAberto && !soVer && <button className="btn ok" disabled={salvando || todosDefeitos.length > 0} title={todosDefeitos.length ? 'Há defeito marcado: tire o defeito ou salve como peça com defeito' : ''}
             onClick={() => executar(() => marcarBoaComDados(user, peca, { testes, parecer, ultima_comunicacao: deCampo(ultimaCom), fotosManter: manter, fotosNovas: novas.map((n) => n.arquivo) }), true)}>✓ Concluir: sem anomalia</button>}
-          {!triagem && <button className={'btn ' + (reparado ? 'ok' : 'primario')} disabled={!todosDefeitos.length || (reparado && !reparoTxt.trim()) || salvando}
+          {!soVer && <button className={'btn ' + (reparado ? 'ok' : 'primario')} disabled={!todosDefeitos.length || (reparado && !reparoTxt.trim()) || salvando}
             title={!todosDefeitos.length ? 'Marque o defeito constatado' : reparado && !reparoTxt.trim() ? 'Descreva o que foi feito no reparo' : ''}
             onClick={() => executar(async () => {
             const r2 = novas.length || novasReparo.length ? await salvarRascunhoAnalise(user, peca, rascunho(), novas.map((n) => n.arquivo), novasReparo.map((n) => n.arquivo)) : null
@@ -244,7 +244,7 @@ function FormAnalise({ peca, onClose, onConcluida }) {
           }, emAberto)}>{salvando ? 'Salvando…' : reparado ? (emAberto ? '🔧 Concluir: reparada → estoque' : '🔧 Salvar reparada → estoque') : emAberto ? 'Concluir: peça com defeito' : 'Salvar peça com defeito'}</button>}
         </div>
         {emAberto && <div className="muted" style={{ fontSize: 12.5 }}>Se fechar a ficha sem concluir, o que foi feito fica salvo e a peça aparece como <b>em andamento</b> na lista.</div>}
-        {emAberto && triagem && <div className="muted" style={{ fontSize: 12.5 }}>Peça ok: <b>✓ Concluir: sem anomalia</b> (segue para a destinação). Peça com problema: <b>🔧 Enviar para análise técnica</b> — o técnico faz a análise final e as fotos do defeito. Com tudo analisado, você ou o técnico gera o laudo.</div>}
+        {emAberto && triagem && <div className="muted" style={{ fontSize: 12.5 }}>Peça ok: <b>✓ Concluir: sem anomalia</b>. Peça com defeito: marque o defeito, coloque as fotos e a descrição e clique em <b>Concluir: peça com defeito</b>. Na dúvida, ou se der para reparar: <b>🔧 Enviar para análise técnica</b>.</div>}
       </div>
     </Modal>
   )
@@ -603,9 +603,9 @@ export default function Analise({ irPara }) {
                             <button className={'btn peq' + (p.analise_rascunho ? ' laranja' : '')} onClick={() => setRuim(p)}>{p.analise_rascunho ? '▶ Continuar análise' : 'Analisar…'}</button>
                           </>}
                           {p.status === 'Recebida' && naAnaliseTecnica(p) && !validador && <button className="btn peq" onClick={() => setRuim(p)}>Ver envio</button>}
-                          {p.status === 'Ruim' && validador && <button className="btn peq" onClick={() => setRuim(p)}>Editar / fotos</button>}
+                          {p.status === 'Ruim' && podeEditarRuim(user, p) && <button className="btn peq" onClick={() => setRuim(p)}>Editar / fotos</button>}
                           {p.status === 'Boa' && <button className="btn peq" onClick={() => setFotosDaPeca(p)}>📷 Fotos</button>}
-                          {(p.status === 'Boa' || (p.status === 'Ruim' && validador)) && <button className="btn peq" onClick={async () => { await desfazerAnalise(user, p); recarregar() }}>Desfazer</button>}
+                          {(p.status === 'Boa' || (p.status === 'Ruim' && podeEditarRuim(user, p))) && <button className="btn peq" onClick={async () => { await desfazerAnalise(user, p); recarregar() }}>Desfazer</button>}
                           {p.status === 'Esperada' && <span className="muted" style={{ fontSize: 13 }}>não foi bipada no recebimento</span>}
                         </span>
                       </div>
@@ -709,9 +709,9 @@ export default function Analise({ irPara }) {
                       <td><CampoPeca peca={p} campo="parecer" tipo="text" /></td>
                       <td><Fotos peca={p} /></td>
                       <td className="num" style={{ whiteSpace: 'nowrap' }}>
-                        {p.status === 'Ruim' && validador && <button className="btn peq" onClick={() => setRuim(p)}>Editar / fotos</button>}
+                        {p.status === 'Ruim' && podeEditarRuim(user, p) && <button className="btn peq" onClick={() => setRuim(p)}>Editar / fotos</button>}
                         {p.status === 'Boa' && <button className="btn peq" onClick={() => setFotosDaPeca(p)}>📷 Fotos</button>}{' '}
-                        {(p.status === 'Boa' || validador) && <button className="btn peq" onClick={async () => { await desfazerAnalise(user, p); recarregar() }}>Desfazer</button>}
+                        {(p.status === 'Boa' || podeEditarRuim(user, p)) && <button className="btn peq" onClick={async () => { await desfazerAnalise(user, p); recarregar() }}>Desfazer</button>}
                       </td>
                     </tr>
                   ))}</tbody>
