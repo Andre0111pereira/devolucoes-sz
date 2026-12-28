@@ -1,6 +1,6 @@
 // Operações do sistema (usadas pelas telas). Toda ação relevante gera registro de auditoria.
 import { backend as db } from './backend.js'
-import { CAMPOS_ATENDIMENTO, CATEGORIAS_ATD, DIAG_PADRAO, atdEncerrado, DESTINOS_FINAIS, linhasDe, analiseFechada, calcularStatus, fotosDe, fmtData, modeloPorId, reduzirImagem, verificarGarantia, NAO_IDENTIFICADO } from './regras.js'
+import { CAMPOS_ATENDIMENTO, CATEGORIAS_ATD, DIAG_PADRAO, atdEncerrado, DESTINOS_FINAIS, linhasDe, analiseFechada, calcularStatus, fotosDe, fmtData, modeloPorId, reduzirImagem, verificarGarantia, podeConcluir, NAO_IDENTIFICADO } from './regras.js'
 import { gerarLaudoPdf, gerarLaudosIndividuaisPdf } from './laudo.js'
 import { assuntoResultado, linhasPlanilha, montarHtmlResultado } from './emailResultado.js'
 import { gerarXlsx, gerarZip } from './xlsx.js'
@@ -881,7 +881,10 @@ export async function laudoInterno(pedidoId) {
 }
 
 export async function concluirAnalise(user, pedidoId) {
-  if (user.perfil === 'laboratorio') throw new Error('A validação final e o laudo são feitos pelo técnico.')
+  if (!podeConcluir(user)) throw new Error('A validação final e o laudo são feitos pelo Laboratório, pelo Técnico ou pela Gestão.')
+  // confere no banco: outra pessoa pode ter mandado peça ao técnico (ou recebido mais) com esta tela aberta
+  const pendentes = (await db.list('pecas', { pedido_id: pedidoId })).filter((p) => p.status === 'Recebida')
+  if (pendentes.length) throw new Error(`Ainda há ${pendentes.length} peça(s) sem conclusão (${pendentes.slice(0, 5).map((p) => p.serial).join(', ')}${pendentes.length > 5 ? '…' : ''}). Atualize a tela.`)
   // grava a data de conclusão antes de gerar, para o laudo sair com a data certa
   await db.update('pedidos', pedidoId, { concluido_em: agora(), validado_por: assinaturaDe(user) })
   await completarComunicacao((await db.list('pecas', { pedido_id: pedidoId })).filter((p) => p.status === 'Boa' || p.status === 'Ruim'))

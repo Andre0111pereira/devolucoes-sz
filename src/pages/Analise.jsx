@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useApp } from '../contexto.jsx'
 import { AreaSoltar, Badge, Foto, Fotos, ListaAnexos, Modal, OrigemAtendimento, Reportado, abrirLaudo, mostrarLaudo, FotosPeca } from '../componentes.jsx'
 import { voltarDaAnaliseTecnica, completarComunicacao, comunicacoes, concluirAnalise, concluirRecebimento, desfazerAnalise, enviarParaTecnico, iniciarAnalise, marcarBoas, marcarBoaComDados, registrarRuim, salvarDadosAnalise, salvarRascunhoAnalise } from '../lib/api.js'
-import { ETAPA, ehTriagem, naAnaliseTecnica, podeValidar, aguardandoIds, analiseFechada, diasParado, fmtData, fmtDataHora, fotosDe, parseIds, textoEsperada, totaisPorModelo, normalizarId } from '../lib/regras.js'
+import { ETAPA, ehTriagem, naAnaliseTecnica, podeConcluir, podeValidar, aguardandoIds, analiseFechada, diasParado, fmtData, fmtDataHora, fotosDe, parseIds, textoEsperada, totaisPorModelo, normalizarId } from '../lib/regras.js'
 import { avisar, confirmar, guardar } from '../lib/dialogos.js'
 import { ETAPAS, etapasDoSetor } from './QuadroLab.jsx'
 
@@ -244,7 +244,7 @@ function FormAnalise({ peca, onClose, onConcluida }) {
           }, emAberto)}>{salvando ? 'Salvando…' : reparado ? (emAberto ? '🔧 Concluir: reparada → estoque' : '🔧 Salvar reparada → estoque') : emAberto ? 'Concluir: peça com defeito' : 'Salvar peça com defeito'}</button>}
         </div>
         {emAberto && <div className="muted" style={{ fontSize: 12.5 }}>Se fechar a ficha sem concluir, o que foi feito fica salvo e a peça aparece como <b>em andamento</b> na lista.</div>}
-        {emAberto && triagem && <div className="muted" style={{ fontSize: 12.5 }}>Peça ok: <b>✓ Concluir: sem anomalia</b> (segue para a destinação). Peça com problema: <b>🔧 Enviar para análise técnica</b> — o técnico faz a análise final, as fotos do defeito e o laudo.</div>}
+        {emAberto && triagem && <div className="muted" style={{ fontSize: 12.5 }}>Peça ok: <b>✓ Concluir: sem anomalia</b> (segue para a destinação). Peça com problema: <b>🔧 Enviar para análise técnica</b> — o técnico faz a análise final e as fotos do defeito. Com tudo analisado, você ou o técnico gera o laudo.</div>}
       </div>
     </Modal>
   )
@@ -273,12 +273,13 @@ function useLeitorQr(aoLer) {
 }
 
 // Lista da esquerda: só as etapas de cada perfil (o resto fica no Quadro do setor).
-const SECOES_PERFIL = { laboratorio: ['triagem'], tecnico: ['tecnica', 'laudo'], gestao: ['triagem', 'tecnica', 'laudo'] }
+const SECOES_PERFIL = { laboratorio: ['triagem', 'laudo'], tecnico: ['tecnica', 'laudo'], gestao: ['triagem', 'tecnica', 'laudo'] }
 
 export default function Analise({ irPara }) {
   const { user, dados, recarregar } = useApp()
   const triagem = ehTriagem(user)
-  const validador = podeValidar(user)
+  const validador = podeValidar(user) // edita a análise técnica das peças
+  const conclui = podeConcluir(user) // validação final e laudo do pedido
   const qtdTecnica = (pid) => dados.pecas.filter((x) => x.pedido_id === pid && naAnaliseTecnica(x)).length
   const emAnalise = dados.pedidos.filter((p) => ['Recebido parcial', 'Recebido', 'Em análise'].includes(p.status))
     .map((p) => ({ p, t: qtdTecnica(p.id) })).sort((a, b) => (podeValidar(user) ? (b.t > 0) - (a.t > 0) : 0)).map((x) => x.p)
@@ -378,7 +379,7 @@ export default function Analise({ irPara }) {
   // Concluiu a última peça: pergunta na hora se já gera o laudo (validação final).
   const [perguntarLaudo, setPerguntarLaudo] = useState(null)
   useEffect(() => {
-    if (!perguntarLaudo || !validador || ocupado) return
+    if (!perguntarLaudo || !conclui || ocupado) return
     const p = dados.pecas.find((x) => x.id === perguntarLaudo.pecaId)
     if (!p || p.status === 'Recebida') return // espera os dados atualizarem
     setPerguntarLaudo(null)
@@ -478,8 +479,8 @@ export default function Analise({ irPara }) {
               {proxima && <button className={'btn' + (naoIniciada ? '' : ' primario')} onClick={() => setRuim(proxima)}>
                 {proxima.analise_rascunho ? '▶ Continuar' : '🔬 Analisar'} a próxima peça · <span className="mono">{proxima.serial}</span></button>}
               {aAnalisar.length > 0 && <button className="btn" onClick={() => document.querySelector('.card-verificar')?.scrollIntoView({ behavior: 'smooth' })}>✓ Marcar várias sem anomalia ↓</button>}
-              {pronta && validador && <button className="btn ok" disabled={ocupado} onClick={concluir}>✓ Validação final: concluir e gerar laudo</button>}
-              {pronta && !validador && <span className="muted" style={{ alignSelf: 'center' }}>Tudo verificado nesta caixa: falta a validação final do técnico.</span>}
+              {pronta && conclui && <button className="btn ok" disabled={ocupado} onClick={concluir}>✓ Validação final: concluir e gerar laudo</button>}
+              {pronta && !conclui && <span className="muted" style={{ alignSelf: 'center' }}>Tudo verificado nesta caixa: falta a validação final.</span>}
               <button className="btn" onClick={() => setVerPecas((v) => !v)}>{verPecas ? 'Esconder as peças' : `Ver as peças da caixa`}</button>
             </div>
             {caixa.aviso && <div className={'alerta ' + (caixa.aviso.ok ? 'ok' : 'bad')} style={{ marginTop: 10 }}><div>{caixa.aviso.txt}</div></div>}
@@ -539,9 +540,9 @@ export default function Analise({ irPara }) {
           <div className="card">
             <div className="linha-titulo">
               <h2><span className="mono">{sel.numero}</span> <small>· {sel.cliente} · aberto em {fmtData(sel.criado_em)} · recebido em {fmtData(sel.recebido_em)}</small></h2>
-              <div className="dir">{validador
+              <div className="dir">{conclui
                 ? <button className="btn ok" disabled={ocupado} onClick={concluir}>{ocupado ? 'Gerando laudo…' : '✓ Validação final: concluir e gerar laudo'}</button>
-                : <span className="muted" style={{ fontSize: 13 }} title="Depois da triagem, o técnico faz a análise final e a validação do pedido">Validação final e laudo: <b>técnico</b></span>}</div>
+                : <span className="muted" style={{ fontSize: 13 }} >Validação final e laudo: <b>Laboratório ou Técnico</b></span>}</div>
             </div>
             {naoIniciada ? (
               <div className="alerta warn" style={{ marginBottom: 10 }}>
@@ -553,8 +554,8 @@ export default function Analise({ irPara }) {
             )}
             {faltaLaudo && (
               <div className="alerta ok" style={{ marginBottom: 10, borderLeft: '4px solid var(--ok)' }}>
-                <div><b>✅ Todas as peças foram analisadas.</b> {validador ? 'Falta a validação final para gerar o laudo e liberar o pedido.' : 'Falta a validação final do técnico, que gera o laudo.'}</div>
-                {validador && <div className="acoes"><button className="btn ok" disabled={ocupado} onClick={concluir}>{ocupado ? 'Gerando laudo…' : '📄 Gerar o laudo agora'}</button></div>}
+                <div><b>✅ Todas as peças foram analisadas.</b> {conclui ? 'Falta a validação final para gerar o laudo e liberar o pedido.' : 'Falta a validação final, que gera o laudo.'}</div>
+                {conclui && <div className="acoes"><button className="btn ok" disabled={ocupado} onClick={concluir}>{ocupado ? 'Gerando laudo…' : '📄 Gerar o laudo agora'}</button></div>}
               </div>
             )}
             {sel.problema_reportado && <div className="alerta info" style={{ marginBottom: 10 }}><div><b>Problema reportado pelo cliente:</b> {sel.problema_reportado}</div></div>}
@@ -620,7 +621,7 @@ export default function Analise({ irPara }) {
             <h2 style={{ marginBottom: 6 }}>🔧 Análise técnica <small>· {termo ? `${naTecnicaVis.length} de ${naTecnica.length}` : naTecnica.length}</small></h2>
             <p className="muted" style={{ marginTop: 0, fontSize: 13 }}>{validador
               ? 'Peças que a triagem enviou porque não estavam ok. Faça a análise final: confirme o defeito, coloque as fotos e a descrição técnica (vai no laudo) — ou conclua sem anomalia.'
-              : 'Peças que você enviou ao técnico. Ele faz a análise final, as fotos do defeito e o laudo.'}</p>
+              : 'Peças que você enviou ao técnico. Ele faz a análise final e as fotos do defeito. Quando ele terminar, o laudo já pode ser gerado aqui.'}</p>
             {!naTecnica.length ? <div className="vazio">Nenhuma peça na análise técnica.</div> : (
               <div className="tabela-rolagem">
                 <table>
